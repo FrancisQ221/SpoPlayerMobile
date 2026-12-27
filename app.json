@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "SpoPlayer",
+    "slug": "spoplayer-mobile",
+    "version": "0.1.55",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b0d0e",
+    "scheme": "spoplayer",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.spoplayer.mobile",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"]
+      }
+    },
+    "android": {
+      "package": "com.spoplayer.mobile",
+      "backgroundColor": "#0b0d0e",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0d0e",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.WAKE_LOCK",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0b0d0e"
+        }
+      ],
+      "expo-font",
+      "expo-asset"
+    ]
+  }
+}
