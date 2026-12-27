@@ -1,0 +1,121 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      architectures:
+        description: "Arquitecturas Android (ej: arm64-v8a o arm64-v8a,armeabi-v7a)"
+        required: false
+        default: "arm64-v8a,armeabi-v7a"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Compile Android Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: Generate Android native project (Expo Prebuild)
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build Android release APK
+        env:
+          ARCHS: ${{ github.event.inputs.architectures || 'arm64-v8a,armeabi-v7a' }}
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures="$ARCHS" --console=plain
+
+      - name: Prepare APK filename
+        id: apk
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            APK_NAME="SpoPlayerMobile-${{ github.ref_name }}.apk"
+          else
+            APK_NAME="SpoPlayerMobile-${VERSION}-preview.apk"
+          fi
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/${APK_NAME}"
+          echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          ls -lh "out/${APK_NAME}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpoPlayerMobile-APK
+          path: out/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish tagged GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
+          generate_release_notes: true
+
+      - name: Update rolling preview Release (main)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-preview
+          name: "SpoPlayer Mobile — Latest Preview (v${{ steps.apk.outputs.version }})"
+          body: |
+            Compilación automática desde `main` (`${{ github.sha }}`).
+
+            Descarga el archivo `.apk` de abajo directamente en tu celular Android para instalarlo y probarlo.
+          prerelease: true
+          make_latest: "false"
+          files: out/*.apk
