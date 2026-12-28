@@ -842,6 +842,79 @@ export const supabaseBackend = {
     }
   },
 
+  async addTracksBatchToPlaylist(
+    playlistId: string,
+    tracks: Track[],
+  ): Promise<number> {
+    if (!tracks.length) return 0;
+    const snapshots = tracks.map((t) => compactTrackSnapshot(t));
+    const addedAt = new Date().toISOString();
+
+    const cachedItems = await readJson<UserPlaylistItem[]>(
+      playlistTracksKey(playlistId),
+      [],
+    );
+    const maxLocalPos = cachedItems.reduce(
+      (max, it) => Math.max(max, it.position ?? -1),
+      -1,
+    );
+    const newItems: UserPlaylistItem[] = snapshots.map((snapshot, idx) => ({
+      id: generateUuid(),
+      track: snapshot,
+      position: maxLocalPos + 1 + idx,
+      addedAt,
+    }));
+
+    setJsonDebounced(playlistTracksKey(playlistId), [...cachedItems, ...newItems]);
+
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error("Inicia sesión para editar playlists.");
+
+      const { data: lastItem } = await supabase
+        .from("playlist_tracks")
+        .select("position")
+        .eq("playlist_id", playlistId)
+        .order("position", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const startPos =
+        typeof lastItem?.position === "number" ? lastItem.position + 1 : 0;
+
+      const CHUNK_SIZE = 50;
+      for (let i = 0; i < newItems.length; i += CHUNK_SIZE) {
+        const chunk = newItems.slice(i, i + CHUNK_SIZE).map((item, offset) => ({
+          id: item.id,
+          playlist_id: playlistId,
+          user_id: user.id,
+          track_id: item.track.id,
+          track_data: item.track,
+          position: startPos + i + offset,
+          added_at: item.addedAt,
+        }));
+        const { error } = await supabase.from("playlist_tracks").insert(chunk);
+        if (error) throw error;
+      }
+      return newItems.length;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("Inicia sesión")) throw err;
+      for (const item of newItems) {
+        offlineSyncQueue.enqueue("ADD_PLAYLIST_TRACK", {
+          playlistId,
+          itemId: item.id,
+          trackId: item.track.id,
+          track: item.track,
+          position: item.position,
+          addedAt: item.addedAt,
+        });
+      }
+      return newItems.length;
+    }
+  },
+
   async removeTrackFromPlaylist(playlistId: string, itemId: string): Promise<void> {
     const cachedItems = await readJson<UserPlaylistItem[]>(
       playlistTracksKey(playlistId),

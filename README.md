@@ -15,6 +15,7 @@ Aplicación **nativa** de SpoPlayer para **Android** (y compatible con **iOS**) 
 
 - **Mismo servidor y cuenta:** Autenticación con **verificación obligatoria de correo** (y botón de reenvío), perfil, favoritos (`likes`) y playlists (`playlists` + `playlist_tracks`) sincronizados con `https://nmqjoehuyhnwxlcezhuv.supabase.co`.
 - **Compartir playlists:** Interruptor **Pública / Privada**, generación automática de `share_code`, botón nativo de compartir y deep links `spoplayer://playlist?id=...`, `artist`, `album` y `spoplayer://auth/callback`.
+- **Importar playlists:** Importa desde **Spotify**, **YouTube / YouTube Music**, **Deezer**, **Apple Music** y **SoundCloud** con progreso en vivo y guardado por lotes en Supabase.
 - **Temas con wallpapers verticales:** `Initial D`, `Neo Tokyo`, `Nebula`, `Cosmos` y `Nocturne Vinyl` (con opacidad configurable desde Ajustes).
 - **Sin Capacitor / Sin WebView:** Usa `fetch()` nativo (OkHttp en Android), por lo que las llamadas a YouTube Music (`Innertube`) y `visitorData` funcionan **sin errores CORS**.
 - **Audio nativo con `expo-audio`:** Reproducción en segundo plano (`FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `setActiveForLockScreen`), controles en pantalla de bloqueo, renovación automática de enlaces expirados, mini-reproductor flotante, cola con radio automática, aleatorio y repetición.

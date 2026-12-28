@@ -22,6 +22,7 @@ import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { EmptyState } from "@/components/EmptyState";
+import { ImportPlaylistModal } from "@/components/ImportPlaylistModal";
 import { ThemeBackground } from "@/components/ThemeBackground";
 import type { LibraryNavigationProp } from "@/navigation/types";
 import type { UserPlaylist } from "@/types/models";
@@ -43,6 +44,7 @@ export function LibraryScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [createVisible, setCreateVisible] = useState(false);
+  const [importVisible, setImportVisible] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
 
@@ -119,18 +121,39 @@ export function LibraryScreen() {
           ) : null}
         </View>
         {user ? (
-          <Pressable
-            style={({ pressed }) => [
-              styles.addBtn,
-              { backgroundColor: c.accentPrimary },
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={() => setCreateVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Crear nueva playlist"
-          >
-            <Ionicons name="add" size={22} color={c.btnPrimaryText} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.importBtn,
+                {
+                  backgroundColor: c.bgElevated,
+                  borderColor: c.borderPrimary,
+                },
+                pressed && { opacity: 0.8 },
+              ]}
+              onPress={() => setImportVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Importar playlist desde otra app"
+            >
+              <Ionicons
+                name="cloud-download-outline"
+                size={19}
+                color={c.accentPrimary}
+              />
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [
+                styles.addBtn,
+                { backgroundColor: c.accentPrimary },
+                pressed && { opacity: 0.85 },
+              ]}
+              onPress={() => setCreateVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Crear nueva playlist"
+            >
+              <Ionicons name="add" size={22} color={c.btnPrimaryText} />
+            </Pressable>
+          </View>
         ) : null}
       </View>
 
@@ -351,6 +374,17 @@ export function LibraryScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      <ImportPlaylistModal
+        visible={importVisible}
+        onClose={() => setImportVisible(false)}
+        onImported={(pl) =>
+          navigation.navigate("Playlist", {
+            kind: "user",
+            id: pl.id,
+            title: pl.title,
+          })
+        }
+      />
       </SafeAreaView>
     </ThemeBackground>
   );
@@ -377,6 +411,19 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: "600",
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  importBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   addBtn: {
     width: 40,
