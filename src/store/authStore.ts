@@ -87,19 +87,31 @@ export const useAuthStore = create<AuthState>((set) => ({
       })();
 
       if (!authSubscription) {
-        const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
-          if (event === "SIGNED_OUT" || !session?.user) {
+        const { data } = supabase.auth.onAuthStateChange((event, session) => {
+          if (event === "SIGNED_OUT") {
             realtimeUnsub?.();
             realtimeUnsub = null;
             supabaseBackend.saveCachedUser(null);
             set({ user: null });
-          } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-            const refreshed = await supabaseBackend.getCurrentUser();
-            if (refreshed) {
-              set({ user: refreshed, guestMode: false });
-              ensureRealtimeSync();
-              void useLibraryStore.getState().refresh();
-            }
+            return;
+          }
+          if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session?.user) {
+            // Defer network calls outside GoTrue's _notifyAllSubscribers so errors
+            // never bubble back and abort signInWithPassword() / signUp().
+            setTimeout(() => {
+              void (async () => {
+                try {
+                  const refreshed = await supabaseBackend.getCurrentUser();
+                  if (refreshed) {
+                    set({ user: refreshed, guestMode: false });
+                    ensureRealtimeSync();
+                    void useLibraryStore.getState().refresh();
+                  }
+                } catch {
+                  // Keep current session/cached user if profile refresh fails
+                }
+              })();
+            }, 0);
           }
         });
         authSubscription = data.subscription;

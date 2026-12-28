@@ -72,6 +72,45 @@ function mapPlaylistRow(row: any, owner: UserPlaylist["owner"]): UserPlaylist {
 let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
 let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
 
+function formatSupabaseAuthError(error: { message?: string; code?: string; status?: number } | null | undefined, fallback: string): string {
+  if (!error) return fallback;
+  const code = String(error.code || "").toLowerCase();
+  const msg = String(error.message || "").trim();
+  const lower = msg.toLowerCase();
+
+  if (code === "invalid_credentials" || lower.includes("invalid login credentials")) {
+    return "Correo o contraseña incorrectos.";
+  }
+  if (code === "email_not_confirmed" || lower.includes("email not confirmed")) {
+    return "Debes confirmar tu correo electrónico antes de iniciar sesión (revisa tu bandeja o spam).";
+  }
+  if (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    lower.includes("user already registered")
+  ) {
+    return "Ya existe una cuenta registrada con ese correo.";
+  }
+  if (code === "weak_password" || lower.includes("at least 6 characters")) {
+    return "La contraseña debe tener al menos 6 caracteres.";
+  }
+  if (
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    lower.includes("rate limit")
+  ) {
+    return "Demasiados intentos en poco tiempo. Espera unos minutos e inténtalo de nuevo.";
+  }
+  if (lower.includes("database error saving new user")) {
+    return "Error en la base de datos al crear el perfil (posible usuario duplicado). Intenta con otro nombre de usuario.";
+  }
+  if (lower.includes("network request failed") || lower.includes("failed to fetch")) {
+    return "Sin conexión con el servidor de Supabase. Revisa tu internet.";
+  }
+  if (code && msg) return `${msg} (${code})`;
+  return msg || fallback;
+}
+
 export const supabaseBackend = {
   getCachedUser(): PublicUser | null {
     return getCachedJson<PublicUser | null>(STORAGE_KEYS.USER, null);
@@ -149,7 +188,7 @@ export const supabaseBackend = {
       password,
     });
     if (error || !data.user) {
-      throw new Error(error?.message || "No se pudo iniciar sesión.");
+      throw new Error(formatSupabaseAuthError(error, "No se pudo iniciar sesión."));
     }
     const user = (await this.getCurrentUser()) ?? mapSupabaseUser(data.user);
     this.saveCachedUser(user);
@@ -167,6 +206,10 @@ export const supabaseBackend = {
     const cleanUsername = username.trim().toLowerCase();
     const cleanDisplayName = displayName.trim();
 
+    if (password.length < 6) {
+      throw new Error("La contraseña debe tener al menos 6 caracteres.");
+    }
+
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
@@ -177,21 +220,22 @@ export const supabaseBackend = {
         },
       },
     });
-    if (error) throw new Error(error.message);
-
-    if (data.session && data.user) {
-      const user = mapSupabaseUser(data.user);
-      this.saveCachedUser(user);
-      void this.flushPendingSync();
-      return { user, needsConfirmation: false };
+    if (error) {
+      throw new Error(formatSupabaseAuthError(error, "No se pudo crear la cuenta."));
     }
 
-    const attempt = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
-    });
-    if (attempt.data.session && attempt.data.user) {
-      const user = mapSupabaseUser(attempt.data.user);
+    // With mailer_autoconfirm=false, Supabase returns an obfuscated user with empty
+    // identities[] instead of an error when the email is already registered.
+    if (
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      throw new Error("Ya existe una cuenta registrada con ese correo.");
+    }
+
+    if (data.session && data.user) {
+      const user = (await this.getCurrentUser()) ?? mapSupabaseUser(data.user);
       this.saveCachedUser(user);
       void this.flushPendingSync();
       return { user, needsConfirmation: false };
