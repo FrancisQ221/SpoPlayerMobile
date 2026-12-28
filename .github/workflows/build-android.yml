@@ -115,7 +115,16 @@ jobs:
           body: |
             Compilación automática desde `main` (`${{ github.sha }}`).
 
-            Descarga el archivo `.apk` de abajo directamente en tu celular Android para instalarlo y probarlo.
+            ### Cómo instalar en Android
+            1. Descarga **`${{ steps.apk.outputs.name }}`** abajo.
+            2. Toca el archivo descargado para instalarlo (si Android lo pide, permite **«Instalar apps desconocidas»**).
+            3. Inicia sesión con tu cuenta de SpoPlayer (o crea una nueva y confirma el correo electrónico).
+
+            ### Novedades clave
+            - Verificación obligatoria de correo con reenvío y enlace `spoplayer://auth/callback`.
+            - Sincronización en tiempo real de likes, playlists y perfil con SpoPlayer PC.
+            - Compartir playlists (toggle **Pública / Privada**, `share_code` y enlaces `spoplayer://playlist?id=...`).
+            - Temas con wallpapers verticales (`Initial D`, `Neo Tokyo`, `Nebula`, `Cosmos`, `Nocturne Vinyl`).
           prerelease: true
           make_latest: "false"
           files: out/*.apk

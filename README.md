@@ -2,25 +2,40 @@
 
 Aplicación **nativa** de SpoPlayer para **Android** (y compatible con **iOS**) conectada al **mismo servidor Supabase** que la app de escritorio (`Electron`).
 
+## Instalación rápida en Android (sin compilar)
+
+1. Abre la página de descargas: **[Latest Preview Release (APK)](https://github.com/FrancisQ221/SpoPlayerMobile/releases/tag/latest-preview)**
+2. Descarga el archivo **`SpoPlayerMobile-0.1.55-preview.apk`** en tu teléfono.
+3. Toca el archivo descargado para instalarlo (si Android lo pide, permite **«Instalar apps desconocidas»** para tu navegador o gestor de archivos).
+4. Abre **SpoPlayer** e inicia sesión con tu cuenta de escritorio (o crea una nueva y confirma el correo que recibirás).
+
+> ¿También usas **SpoPlayer en PC**? Usa la misma cuenta confirmada en ambos dispositivos para sincronizar tus **Me Gusta**, **playlists** y perfil en tiempo real.
+
 ## Qué incluye
 
-- **Mismo servidor y cuenta:** Autenticación, perfil, favoritos (`likes`) y playlists (`playlists` + `playlist_tracks`) sincronizados con `https://nmqjoehuyhnwxlcezhuv.supabase.co`.
-- **Sin Capacitor / Sin WebView:** Usa `fetch()` nativo (OkHttp en Android), por lo que las llamadas a YouTube Music (`Innertube`) y `visitorData` funcionan **sin errores CORS** y con headers nativos (`Origin`, `Referer`, `User-Agent`).
+- **Mismo servidor y cuenta:** Autenticación con **verificación obligatoria de correo** (y botón de reenvío), perfil, favoritos (`likes`) y playlists (`playlists` + `playlist_tracks`) sincronizados con `https://nmqjoehuyhnwxlcezhuv.supabase.co`.
+- **Compartir playlists:** Interruptor **Pública / Privada**, generación automática de `share_code`, botón nativo de compartir y deep links `spoplayer://playlist?id=...`, `artist`, `album` y `spoplayer://auth/callback`.
+- **Temas con wallpapers verticales:** `Initial D`, `Neo Tokyo`, `Nebula`, `Cosmos` y `Nocturne Vinyl` (con opacidad configurable desde Ajustes).
+- **Sin Capacitor / Sin WebView:** Usa `fetch()` nativo (OkHttp en Android), por lo que las llamadas a YouTube Music (`Innertube`) y `visitorData` funcionan **sin errores CORS**.
 - **Audio nativo con `expo-audio`:** Reproducción en segundo plano (`FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `setActiveForLockScreen`), controles en pantalla de bloqueo, renovación automática de enlaces expirados, mini-reproductor flotante, cola con radio automática, aleatorio y repetición.
 - **Letras sincronizadas (LRCLIB):** Resaltado y auto-scroll en vivo, además de salto al tocar cualquier línea.
-- **Diseño nativo SpoPlayer:** Tema oscuro con acento verde esmeralda (`#00f59b`).
 
-## Cómo probarla en tu Android
+## Compilar o probar desde código (para desarrolladores)
 
 ### Opción 1: Expo Go (inmediata, sin Android Studio)
 
 ```bash
+npm install
 npm start
 ```
 
 Escanea el código QR con la app **Expo Go** en tu teléfono Android.
 
-### Opción 2: Generar APK instalable con EAS Build (en la nube, sin instalar Android SDK)
+### Opción 2: Generar APK en GitHub Actions (automático)
+
+Cada push a `main` compila el APK de release (`arm64-v8a` y `armeabi-v7a`) y actualiza la release **[`latest-preview`](https://github.com/FrancisQ221/SpoPlayerMobile/releases/tag/latest-preview)**. También puedes ejecutar el workflow manualmente desde la pestaña **Actions**.
+
+### Opción 3: Generar APK en la nube con EAS Build
 
 ```bash
 npm install -g eas-cli
@@ -28,9 +43,7 @@ eas login
 eas build -p android --profile preview
 ```
 
-Descarga el `.apk` generado e instálalo en tu Android.
-
-### Opción 3: Compilar APK localmente (requiere Android Studio / Android SDK)
+### Opción 4: Compilar APK localmente (Android Studio / Android SDK)
 
 ```bash
 npx expo prebuild --platform android
@@ -49,11 +62,12 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=tu_anon_key
 ## Estructura
 
 - `src/services/supabase.ts` — Cliente Supabase con `AsyncStorage`.
-- `src/services/supabaseBackend.ts` — Sincronización con el mismo esquema SQL de escritorio.
+- `src/services/supabaseBackend.ts` — Sincronización con el mismo esquema SQL de escritorio (`share_code`, `profiles`, cola offline y Realtime).
+- `src/services/authDeepLink.ts` — Manejo de `spoplayer://auth/callback` y enlaces compartidos (`playlist`, `artist`, `album`).
 - `src/services/innertube.ts` — Búsqueda, álbumes, artistas, playlists, radio y resolución de audio (`ANDROID_VR` / `VISIONOS`).
 - `src/services/visitorData.ts` — Obtención y caché de `visitorData` para Innertube.
 - `src/services/audioEngine.ts` — Motor de reproducción nativo con `expo-audio` y controles de pantalla de bloqueo.
 - `src/services/lyrics.ts` — Letras sincronizadas y planas vía LRCLIB.
-- `src/navigation/` — Navegación con React Navigation (`RootNavigator.tsx` y `types.ts`).
-- `src/store/` — Estado global con Zustand (`authStore`, `libraryStore`, `playerStore`).
-- `src/screens/` — `Login`, `Home`, `Search`, `Library`, `Playlist`, `Artist`, `Player`, `Profile`.
+- `src/navigation/` — Navegación con React Navigation (`RootNavigator.tsx`, `navigationRef.ts`, `types.ts`).
+- `src/store/` — Estado global con Zustand (`authStore`, `libraryStore`, `playerStore`, `settingsStore`, `searchHistoryStore`, `statsStore`).
+- `src/screens/` — `Login`, `Home`, `Search`, `Library`, `Playlist`, `Artist`, `Player`, `Profile`, `Stats`, `Settings`.
