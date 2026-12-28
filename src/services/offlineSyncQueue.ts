@@ -17,6 +17,7 @@ export interface OfflineActionPayload {
   title?: string;
   description?: string | null;
   isPublic?: boolean;
+  shareCode?: string;
   itemId?: string;
   position?: number;
   createdAt?: string;

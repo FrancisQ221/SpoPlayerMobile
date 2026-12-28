@@ -30,6 +30,15 @@ function generateUuid(): string {
   });
 }
 
+function generateShareCode(length = 10): string {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let code = "";
+  for (let i = 0; i < length; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
 function mapSupabaseUser(user: any): PublicUser {
   const metadata = user?.user_metadata || {};
   return {
@@ -584,6 +593,7 @@ export const supabaseBackend = {
     isPublic?: boolean;
   }): Promise<UserPlaylist> {
     const id = generateUuid();
+    const shareCode = generateShareCode();
     const now = new Date().toISOString();
     const cachedUser = this.getCachedUser();
 
@@ -593,7 +603,7 @@ export const supabaseBackend = {
       description: input.description?.trim() || undefined,
       coverUrl: null,
       isPublic: Boolean(input.isPublic),
-      shareCode: null,
+      shareCode,
       revision: 1,
       createdAt: now,
       updatedAt: now,
@@ -622,6 +632,7 @@ export const supabaseBackend = {
           title: playlist.title,
           description: playlist.description || null,
           is_public: playlist.isPublic,
+          share_code: shareCode,
           revision: 1,
           created_at: now,
           updated_at: now,
@@ -649,12 +660,41 @@ export const supabaseBackend = {
         title: playlist.title,
         description: playlist.description ?? null,
         isPublic: playlist.isPublic,
+        shareCode,
         createdAt: now,
         updatedAt: now,
       });
     }
 
     return playlist;
+  },
+
+  async ensureShareCode(playlistId: string): Promise<string> {
+    const code = generateShareCode();
+    if (!isValidUuid(playlistId)) return code;
+    try {
+      const { data: existing } = await supabase
+        .from("playlists")
+        .select("share_code")
+        .eq("id", playlistId)
+        .maybeSingle();
+      if (existing?.share_code) {
+        return existing.share_code;
+      }
+      const { error } = await supabase
+        .from("playlists")
+        .update({ share_code: code, updated_at: new Date().toISOString() })
+        .eq("id", playlistId);
+      if (error) throw error;
+      const cached = getCachedJson<UserPlaylist[]>(STORAGE_KEYS.PLAYLISTS, []);
+      setJsonDebounced(
+        STORAGE_KEYS.PLAYLISTS,
+        cached.map((p) => (p.id === playlistId ? { ...p, shareCode: code } : p)),
+      );
+      return code;
+    } catch {
+      return code;
+    }
   },
 
   async updatePlaylist(
@@ -862,6 +902,7 @@ export const supabaseBackend = {
               title: p.title || "Playlist",
               description: p.description || null,
               is_public: Boolean(p.isPublic),
+              share_code: p.shareCode || generateShareCode(),
               revision: 1,
               created_at: p.createdAt || new Date().toISOString(),
               updated_at: p.updatedAt || new Date().toISOString(),

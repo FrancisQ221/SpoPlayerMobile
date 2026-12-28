@@ -5,6 +5,7 @@ import {
   FlatList,
   Image,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -17,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { getListBottomPadding, radii, spacing } from "@/theme";
 import { getAlbumDetails, getCatalogPlaylistDetails } from "@/services/innertube";
 import { supabaseBackend } from "@/services/supabaseBackend";
+import { useAuthStore } from "@/store/authStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useThemeColors } from "@/store/settingsStore";
@@ -33,9 +35,11 @@ export function PlaylistScreen() {
   const route = useRoute<RouteProp<SharedStackParamList, "Playlist">>();
   const params = route.params;
 
+  const user = useAuthStore((s) => s.user);
   const likes = useLibraryStore((s) => s.likes);
   const likedIds = useLibraryStore((s) => s.likedIds);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
+  const updatePlaylist = useLibraryStore((s) => s.updatePlaylist);
   const removeTrackFromPlaylist = useLibraryStore((s) => s.removeTrackFromPlaylist);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -53,6 +57,9 @@ export function PlaylistScreen() {
     coverUrl: string | null;
     tracks: Track[];
     itemIdsByIndex: string[];
+    isPublic: boolean;
+    shareCode: string | null;
+    ownerId: string | null;
     error: string | null;
   }>({
     key: null,
@@ -61,8 +68,12 @@ export function PlaylistScreen() {
     coverUrl: null,
     tracks: [],
     itemIdsByIndex: [],
+    isPublic: false,
+    shareCode: null,
+    ownerId: null,
     error: null,
   });
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (params.kind === "likes" || !params.id) {
@@ -84,6 +95,9 @@ export function PlaylistScreen() {
             coverUrl: res.playlist.coverUrl || res.items[0]?.track.cover?.url || null,
             tracks: res.items.map((i) => i.track),
             itemIdsByIndex: res.items.map((i) => i.id),
+            isPublic: Boolean(res.playlist.isPublic),
+            shareCode: res.playlist.shareCode || null,
+            ownerId: res.playlist.ownerId || null,
             error: null,
           });
         } else if (params.kind === "album") {
@@ -96,6 +110,9 @@ export function PlaylistScreen() {
             coverUrl: album.cover?.url || null,
             tracks: album.tracks,
             itemIdsByIndex: [],
+            isPublic: true,
+            shareCode: null,
+            ownerId: null,
             error: null,
           });
         } else {
@@ -108,6 +125,9 @@ export function PlaylistScreen() {
             coverUrl: pl.cover?.url || null,
             tracks: pl.tracks,
             itemIdsByIndex: [],
+            isPublic: true,
+            shareCode: null,
+            ownerId: null,
             error: null,
           });
         }
@@ -120,6 +140,9 @@ export function PlaylistScreen() {
           coverUrl: null,
           tracks: [],
           itemIdsByIndex: [],
+          isPublic: false,
+          shareCode: null,
+          ownerId: null,
           error: err instanceof Error ? err.message : "No se pudo cargar.",
         });
       }
@@ -193,6 +216,99 @@ export function PlaylistScreen() {
     ]);
   };
 
+  const isUserPlaylist = params.kind === "user" && Boolean(params.id);
+  const isOwner =
+    isUserPlaylist &&
+    Boolean(user?.id) &&
+    (loaded.ownerId === user?.id || loaded.ownerId === "local_user");
+  const isPublic = loaded.key === loadKey ? loaded.isPublic : false;
+  const shareCode = loaded.key === loadKey ? loaded.shareCode : null;
+
+  const handleToggleVisibility = async () => {
+    if (!params.id || !isOwner) return;
+    const nextPublic = !isPublic;
+    try {
+      await updatePlaylist(params.id, { isPublic: nextPublic });
+      setLoaded((prev) =>
+        prev.key !== loadKey ? prev : { ...prev, isPublic: nextPublic },
+      );
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "No se pudo actualizar la privacidad.",
+      );
+    }
+  };
+
+  const doSharePlaylist = async () => {
+    if (!params.id) return;
+    setSharing(true);
+    try {
+      const code = shareCode || (await supabaseBackend.ensureShareCode(params.id));
+      if (!shareCode) {
+        setLoaded((prev) =>
+          prev.key !== loadKey ? prev : { ...prev, shareCode: code },
+        );
+      }
+      const deepLink = `spoplayer://playlist?id=${encodeURIComponent(code)}`;
+      await Share.share({
+        title,
+        message: `Escucha mi playlist "${title}" en SpoPlayer:\n${deepLink}\nCódigo: ${code}`,
+      });
+    } catch {
+      // User dismissed share sheet or share failed
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleSharePress = () => {
+    if (!params.id || sharing) return;
+    if (params.kind === "user") {
+      if (!isPublic) {
+        if (!isOwner) {
+          Alert.alert("Playlist privada", "Esta playlist no está configurada como pública.");
+          return;
+        }
+        Alert.alert(
+          "Hacer pública para compartir",
+          "Para que otras personas puedan abrirla, primero debemos marcarla como pública. ¿Continuar?",
+          [
+            { text: "Cancelar", style: "cancel" },
+            {
+              text: "Hacer pública y compartir",
+              onPress: () => {
+                void (async () => {
+                  try {
+                    await updatePlaylist(params.id!, { isPublic: true });
+                    setLoaded((prev) =>
+                      prev.key !== loadKey ? prev : { ...prev, isPublic: true },
+                    );
+                    await doSharePlaylist();
+                  } catch (err) {
+                    Alert.alert(
+                      "Error",
+                      err instanceof Error ? err.message : "No se pudo compartir.",
+                    );
+                  }
+                })();
+              },
+            },
+          ],
+        );
+        return;
+      }
+      void doSharePlaylist();
+      return;
+    }
+
+    const entity = params.kind === "album" ? "album" : "playlist";
+    void Share.share({
+      title,
+      message: `${title}\nspoplayer://${entity}?id=${encodeURIComponent(params.id)}`,
+    }).catch(() => {});
+  };
+
   return (
     <ThemeBackground variant="gradient">
       <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
@@ -206,6 +322,18 @@ export function PlaylistScreen() {
           >
             <Ionicons name="arrow-back" size={22} color={c.textPrimary} />
           </Pressable>
+          {!isLikes && params.id && !loading && !error ? (
+            <Pressable
+              onPress={handleSharePress}
+              hitSlop={10}
+              disabled={sharing}
+              style={[styles.backBtn, sharing && { opacity: 0.5 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Compartir playlist"
+            >
+              <Ionicons name="share-social-outline" size={20} color={c.textPrimary} />
+            </Pressable>
+          ) : null}
         </View>
 
         {loading ? (
@@ -286,6 +414,36 @@ export function PlaylistScreen() {
                   </Text>
                 ) : null}
 
+                {isOwner ? (
+                  <Pressable
+                    onPress={() => void handleToggleVisibility()}
+                    style={({ pressed }) => [
+                      styles.visibilityPill,
+                      {
+                        backgroundColor: isPublic ? c.bgToolboxActive : c.bgElevated,
+                        borderColor: isPublic ? c.borderAccentSoft : c.borderSecondary,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cambiar visibilidad de la playlist"
+                  >
+                    <Ionicons
+                      name={isPublic ? "globe-outline" : "lock-closed-outline"}
+                      size={14}
+                      color={isPublic ? c.accentPrimary : c.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.visibilityText,
+                        { color: isPublic ? c.accentPrimary : c.textSecondary },
+                      ]}
+                    >
+                      {isPublic ? "Pública · Se puede compartir" : "Privada · Solo tú"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
                 <View style={styles.actions}>
                   <Pressable
                     style={({ pressed }) => [
@@ -364,6 +522,7 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: spacing.lg,
     paddingVertical: 8,
   },
@@ -404,6 +563,20 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 13,
     textAlign: "center",
+  },
+  visibilityPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  visibilityText: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   actions: {
     flexDirection: "row",

@@ -1,8 +1,40 @@
 import { Alert, Linking } from "react-native";
 import { supabase } from "@/services/supabase";
 import { useAuthStore } from "@/store/authStore";
+import { navigateToSharedEntity } from "@/navigation/navigationRef";
 
 let lastHandledUrl: string | null = null;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const ARTIST_ID_RE = /^UC[A-Za-z0-9_-]{22}$/;
+const ALBUM_ID_RE = /^MPRE[A-Za-z0-9_-]{4,64}$/;
+
+function tryHandleEntityDeepLink(rawUrl: string): boolean {
+  const match = rawUrl.trim().match(/^spoplayer:\/\/(playlist|artist|album)\?(.*)$/i);
+  if (!match) return false;
+  const type = match[1].toLowerCase();
+  const params = new URLSearchParams(match[2].split("#")[0]);
+  const ids = params.getAll("id");
+  if (ids.length !== 1) return false;
+  const id = ids[0].trim();
+
+  if (type === "playlist" && SAFE_PLAYLIST_ID_RE.test(id)) {
+    const isUser =
+      UUID_RE.test(id) || id.startsWith("pl_") || id.startsWith("pl-") || id.length <= 14;
+    navigateToSharedEntity({ type: "playlist", id, kind: isUser ? "user" : "catalog" });
+    return true;
+  }
+  if (type === "artist" && ARTIST_ID_RE.test(id)) {
+    navigateToSharedEntity({ type: "artist", id });
+    return true;
+  }
+  if (type === "album" && ALBUM_ID_RE.test(id)) {
+    navigateToSharedEntity({ type: "album", id });
+    return true;
+  }
+  return false;
+}
 
 function extractParams(rawUrl: string): {
   query: URLSearchParams;
@@ -56,7 +88,15 @@ function formatCallbackError(code: string | null, description: string | null): s
 }
 
 export async function handleAuthDeepLink(rawUrl: string | null | undefined): Promise<boolean> {
-  if (!rawUrl || !isAuthCallbackUrl(rawUrl)) return false;
+  if (!rawUrl) return false;
+  if (!isAuthCallbackUrl(rawUrl)) {
+    if (lastHandledUrl === rawUrl) return false;
+    if (tryHandleEntityDeepLink(rawUrl)) {
+      lastHandledUrl = rawUrl;
+      return true;
+    }
+    return false;
+  }
   if (lastHandledUrl === rawUrl) return false;
   lastHandledUrl = rawUrl;
 
