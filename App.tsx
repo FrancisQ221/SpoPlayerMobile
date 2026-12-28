@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { useAuthStore } from "@/store/authStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useThemeColors } from "@/store/settingsStore";
+import { subscribeAuthDeepLinks } from "@/services/authDeepLink";
 import { LoginScreen } from "@/screens/LoginScreen";
 import { RootNavigator } from "@/navigation/RootNavigator";
 
@@ -35,6 +36,10 @@ function AppContent() {
   useEffect(() => {
     void initialize();
   }, [initialize]);
+
+  useEffect(() => {
+    return subscribeAuthDeepLinks();
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
