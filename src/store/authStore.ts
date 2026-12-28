@@ -24,6 +24,7 @@ interface AuthState {
     username: string,
     displayName: string,
   ) => Promise<{ needsConfirmation: boolean }>;
+  resendConfirmation: (email: string) => Promise<void>;
   updateProfile: (patch: UpdateProfileInput) => Promise<PublicUser>;
   logout: () => Promise<void>;
   continueAsGuest: () => void;
@@ -147,6 +148,21 @@ export const useAuthStore = create<AuthState>((set) => ({
       return { needsConfirmation: res.needsConfirmation };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Error al crear cuenta.";
+      set({ loading: false, error: msg });
+      throw err;
+    }
+  },
+
+  resendConfirmation: async (email) => {
+    set({ loading: true, error: null });
+    try {
+      await supabaseBackend.resendConfirmation(email);
+      set({ loading: false });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo reenviar el correo de confirmación.";
       set({ loading: false, error: msg });
       throw err;
     }

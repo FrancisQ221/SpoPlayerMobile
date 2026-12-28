@@ -214,6 +214,7 @@ export const supabaseBackend = {
       email: cleanEmail,
       password,
       options: {
+        emailRedirectTo: "spoplayer://auth/callback",
         data: {
           username: cleanUsername,
           displayName: cleanDisplayName,
@@ -242,6 +243,25 @@ export const supabaseBackend = {
     }
 
     return { user: null, needsConfirmation: true };
+  },
+
+  async resendConfirmation(email: string): Promise<void> {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error("Ingresa tu correo electrónico primero.");
+    }
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: "spoplayer://auth/callback",
+      },
+    });
+    if (error) {
+      throw new Error(
+        formatSupabaseAuthError(error, "No se pudo reenviar el correo de confirmación."),
+      );
+    }
   },
 
   async updateProfile(patch: UpdateProfileInput): Promise<PublicUser> {

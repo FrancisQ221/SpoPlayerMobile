@@ -30,10 +30,28 @@ export function LoginScreen() {
 
   const login = useAuthStore((s) => s.login);
   const register = useAuthStore((s) => s.register);
+  const resendConfirmation = useAuthStore((s) => s.resendConfirmation);
   const continueAsGuest = useAuthStore((s) => s.continueAsGuest);
   const loading = useAuthStore((s) => s.loading);
   const error = useAuthStore((s) => s.error);
   const clearError = useAuthStore((s) => s.clearError);
+  const [needsResend, setNeedsResend] = useState(false);
+
+  const handleResend = async () => {
+    if (!email.trim()) {
+      Alert.alert("Correo requerido", "Escribe tu correo electrónico para reenviar el enlace.");
+      return;
+    }
+    try {
+      await resendConfirmation(email);
+      Alert.alert(
+        "Correo enviado",
+        "Te reenviamos el enlace de confirmación. Revisa tu bandeja de entrada y spam.",
+      );
+    } catch {
+      // Error displayed inline
+    }
+  };
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
@@ -42,6 +60,7 @@ export function LoginScreen() {
     }
     try {
       if (mode === "login") {
+        setNeedsResend(false);
         await login(email, password);
       } else {
         if (!username.trim() || !displayName.trim()) {
@@ -50,6 +69,7 @@ export function LoginScreen() {
         }
         const res = await register(email, password, username, displayName);
         if (res.needsConfirmation) {
+          setNeedsResend(true);
           Alert.alert(
             "Verifica tu correo",
             "Te enviamos un enlace de confirmación. Confirma tu cuenta y vuelve a iniciar sesión.",
@@ -57,8 +77,11 @@ export function LoginScreen() {
           setMode("login");
         }
       }
-    } catch {
-      // Error displayed inline
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : "";
+      if (msg.includes("confirmar tu correo")) {
+        setNeedsResend(true);
+      }
     }
   };
 
@@ -238,6 +261,23 @@ export function LoginScreen() {
                 </Text>
               ) : null}
 
+              {needsResend ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.resendBtn,
+                    { borderColor: c.borderAccentSoft, backgroundColor: c.bgToolboxActive },
+                    pressed && { opacity: 0.78 },
+                  ]}
+                  onPress={() => void handleResend()}
+                  disabled={loading}
+                >
+                  <Ionicons name="mail-open-outline" size={16} color={c.accentPrimary} />
+                  <Text style={[styles.resendText, { color: c.accentPrimary }]}>
+                    Reenviar correo de confirmación
+                  </Text>
+                </Pressable>
+              ) : null}
+
               <Pressable
                 style={({ pressed }) => [
                   styles.submitBtn,
@@ -350,6 +390,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
     marginTop: 2,
+  },
+  resendBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  resendText: {
+    fontSize: 13,
+    fontWeight: "700",
   },
   submitBtn: {
     borderRadius: radii.pill,
