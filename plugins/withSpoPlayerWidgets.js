@@ -1547,7 +1547,7 @@ function addWidgetReceiver(app, className, label, xmlResource) {
   app.receiver.push({
     $: {
       "android:name": fullName,
-      "android:exported": "false",
+      "android:exported": "true",
       "android:label": label,
     },
     "intent-filter": [
