@@ -205,16 +205,24 @@ const LAYOUT_MINI_BAR = `<?xml version="1.0" encoding="utf-8"?>
 
       <ImageView
         android:id="@+id/w_btn_like"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:padding="7dp"
+        android:layout_width="29dp"
+        android:layout_height="29dp"
+        android:padding="6dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_w_heart_outline" />
 
+      <ImageView
+        android:id="@+id/w_btn_prev"
+        android:layout_width="29dp"
+        android:layout_height="29dp"
+        android:padding="5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_w_prev" />
+
       <FrameLayout
         android:id="@+id/w_btn_play_wrap"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:layout_marginStart="2dp"
         android:layout_marginEnd="2dp">
 
@@ -226,8 +234,8 @@ const LAYOUT_MINI_BAR = `<?xml version="1.0" encoding="utf-8"?>
 
         <ImageView
           android:id="@+id/w_btn_play_icon"
-          android:layout_width="18dp"
-          android:layout_height="18dp"
+          android:layout_width="17dp"
+          android:layout_height="17dp"
           android:layout_gravity="center"
           android:scaleType="fitCenter"
           android:src="@drawable/ic_w_play" />
@@ -235,9 +243,9 @@ const LAYOUT_MINI_BAR = `<?xml version="1.0" encoding="utf-8"?>
 
       <ImageView
         android:id="@+id/w_btn_next"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:padding="7dp"
+        android:layout_width="29dp"
+        android:layout_height="29dp"
+        android:padding="5dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_w_next" />
     </LinearLayout>
@@ -475,57 +483,76 @@ const LAYOUT_COMPACT = `<?xml version="1.0" encoding="utf-8"?>
     <LinearLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:gravity="bottom"
-      android:orientation="horizontal">
+      android:orientation="vertical">
+
+      <TextView
+        android:id="@+id/w_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="SpoPlayer"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+      <TextView
+        android:id="@+id/w_artist"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Música"
+        android:textColor="#CCFFFFFF"
+        android:textSize="11sp" />
 
       <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginEnd="8dp"
-        android:orientation="vertical">
-
-        <TextView
-          android:id="@+id/w_title"
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:ellipsize="end"
-          android:maxLines="1"
-          android:text="SpoPlayer"
-          android:textColor="#FFFFFF"
-          android:textSize="13.5sp"
-          android:textStyle="bold" />
-
-        <TextView
-          android:id="@+id/w_artist"
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:ellipsize="end"
-          android:maxLines="1"
-          android:text="Música"
-          android:textColor="#CCFFFFFF"
-          android:textSize="11sp" />
-      </LinearLayout>
-
-      <FrameLayout
-        android:id="@+id/w_btn_play_wrap"
-        android:layout_width="34dp"
-        android:layout_height="34dp">
+        android:layout_marginTop="7dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <ImageView
-          android:id="@+id/w_play_bg"
-          android:layout_width="match_parent"
-          android:layout_height="match_parent"
-          android:scaleType="fitXY" />
-
-        <ImageView
-          android:id="@+id/w_btn_play_icon"
-          android:layout_width="18dp"
-          android:layout_height="18dp"
-          android:layout_gravity="center"
+          android:id="@+id/w_btn_prev"
+          android:layout_width="0dp"
+          android:layout_height="30dp"
+          android:layout_weight="1"
+          android:padding="5dp"
           android:scaleType="fitCenter"
-          android:src="@drawable/ic_w_play" />
-      </FrameLayout>
+          android:src="@drawable/ic_w_prev" />
+
+        <FrameLayout
+          android:id="@+id/w_btn_play_wrap"
+          android:layout_width="34dp"
+          android:layout_height="34dp"
+          android:layout_marginStart="4dp"
+          android:layout_marginEnd="4dp">
+
+          <ImageView
+            android:id="@+id/w_play_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+          <ImageView
+            android:id="@+id/w_btn_play_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="center"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_w_play" />
+        </FrameLayout>
+
+        <ImageView
+          android:id="@+id/w_btn_next"
+          android:layout_width="0dp"
+          android:layout_height="30dp"
+          android:layout_weight="1"
+          android:padding="5dp"
+          android:scaleType="fitCenter"
+          android:src="@drawable/ic_w_next" />
+      </LinearLayout>
     </LinearLayout>
   </LinearLayout>
 </FrameLayout>
@@ -594,10 +621,28 @@ const LAYOUT_LYRICS = `<?xml version="1.0" encoding="utf-8"?>
           android:textSize="11.5sp" />
       </LinearLayout>
 
+      <ImageView
+        android:id="@+id/w_btn_like"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_w_heart_outline" />
+
+      <ImageView
+        android:id="@+id/w_btn_prev"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:padding="5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_w_prev" />
+
       <FrameLayout
         android:id="@+id/w_btn_play_wrap"
         android:layout_width="34dp"
-        android:layout_height="34dp">
+        android:layout_height="34dp"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="2dp">
 
         <ImageView
           android:id="@+id/w_play_bg"
@@ -613,6 +658,14 @@ const LAYOUT_LYRICS = `<?xml version="1.0" encoding="utf-8"?>
           android:scaleType="fitCenter"
           android:src="@drawable/ic_w_play" />
       </FrameLayout>
+
+      <ImageView
+        android:id="@+id/w_btn_next"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:padding="5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_w_next" />
     </LinearLayout>
 
     <LinearLayout
@@ -1308,12 +1361,14 @@ object SpoPlayerWidgetRenderer {
       "setColorFilter",
       if (state.isLiked) state.trackColor else Color.argb(190, 255, 255, 255),
     )
+    views.setInt(R.id.w_btn_prev, "setColorFilter", Color.argb(230, 255, 255, 255))
     views.setInt(R.id.w_btn_next, "setColorFilter", Color.argb(230, 255, 255, 255))
 
     val ratio = if (state.durationMs > 0L) state.positionMs.toFloat() / state.durationMs.toFloat() else 0f
     views.setImageViewBitmap(R.id.w_progress, SpoPlayerWidgetStore.drawProgressBitmap(520, 8, ratio, state.trackColor))
 
     views.setOnClickPendingIntent(R.id.w_btn_like, actionIntent(context, ACTION_TOGGLE_LIKE, 202))
+    views.setOnClickPendingIntent(R.id.w_btn_prev, actionIntent(context, ACTION_PREV, 209))
     views.setOnClickPendingIntent(R.id.w_btn_next, actionIntent(context, ACTION_NEXT, 203))
     return views
   }
@@ -1384,7 +1439,11 @@ object SpoPlayerWidgetRenderer {
       "setColorFilter",
       if (state.isLiked) state.trackColor else Color.argb(215, 255, 255, 255),
     )
+    views.setInt(R.id.w_btn_prev, "setColorFilter", Color.argb(235, 255, 255, 255))
+    views.setInt(R.id.w_btn_next, "setColorFilter", Color.argb(235, 255, 255, 255))
     views.setOnClickPendingIntent(R.id.w_btn_like, actionIntent(context, ACTION_TOGGLE_LIKE, 208))
+    views.setOnClickPendingIntent(R.id.w_btn_prev, actionIntent(context, ACTION_PREV, 210))
+    views.setOnClickPendingIntent(R.id.w_btn_next, actionIntent(context, ACTION_NEXT, 211))
     return views
   }
 
@@ -1404,6 +1463,20 @@ object SpoPlayerWidgetRenderer {
     }
 
     views.setImageViewBitmap(R.id.w_play_bg, SpoPlayerWidgetStore.drawPillBitmap(84, 84, state.trackColor))
+    views.setImageViewResource(
+      R.id.w_btn_like,
+      if (state.isLiked) R.drawable.ic_w_heart_filled else R.drawable.ic_w_heart_outline,
+    )
+    views.setInt(
+      R.id.w_btn_like,
+      "setColorFilter",
+      if (state.isLiked) state.trackColor else Color.argb(195, 255, 255, 255),
+    )
+    views.setInt(R.id.w_btn_prev, "setColorFilter", Color.argb(235, 255, 255, 255))
+    views.setInt(R.id.w_btn_next, "setColorFilter", Color.argb(235, 255, 255, 255))
+    views.setOnClickPendingIntent(R.id.w_btn_like, actionIntent(context, ACTION_TOGGLE_LIKE, 212))
+    views.setOnClickPendingIntent(R.id.w_btn_prev, actionIntent(context, ACTION_PREV, 213))
+    views.setOnClickPendingIntent(R.id.w_btn_next, actionIntent(context, ACTION_NEXT, 214))
 
     views.setTextViewText(R.id.w_lyric_prev, state.lyricPrev)
     views.setViewVisibility(R.id.w_lyric_prev, if (state.lyricPrev.isBlank()) View.GONE else View.VISIBLE)
