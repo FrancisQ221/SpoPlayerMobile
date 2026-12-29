@@ -66,6 +66,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         STORAGE_KEYS.OFFLINE_TRACKS,
         STORAGE_KEYS.SAVED_CATALOG,
         STORAGE_KEYS.LOCAL_TRACKS,
+        STORAGE_KEYS.HOME_CACHE,
+        STORAGE_KEYS.LYRICS_CACHE,
       ]);
 
       useSettingsStore.getState().hydrate();

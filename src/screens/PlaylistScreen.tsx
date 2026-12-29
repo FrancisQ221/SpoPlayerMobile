@@ -275,9 +275,10 @@ export function PlaylistScreen() {
               onPress: () => {
                 void downloadTracks(tracks, title, { allowCellular: true }).then((r) => {
                   if (r.failed > 0) {
+                    const reason = useOfflineStore.getState().lastError;
                     Alert.alert(
                       "Descarga parcial",
-                      `Se guardaron ${r.saved} canciones en caché offline (${r.failed} fallaron).`,
+                      `Se guardaron ${r.saved} canciones en caché offline (${r.failed} fallaron).${reason ? `\n\nÚltimo error: ${reason}` : ""}`,
                     );
                   }
                 });
@@ -288,9 +289,10 @@ export function PlaylistScreen() {
         return;
       }
       if (res.failed > 0) {
+        const reason = useOfflineStore.getState().lastError;
         Alert.alert(
           "Descarga parcial",
-          `Se guardaron ${res.saved} canciones en caché offline (${res.failed} fallaron).`,
+          `Se guardaron ${res.saved} canciones en caché offline (${res.failed} fallaron).${reason ? `\n\nÚltimo error: ${reason}` : ""}`,
         );
       }
     })();

@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { useShallow } from "zustand/react/shallow";
 import { ACCENT_THEMES, getAccentTheme, getListBottomPadding, radii, spacing } from "@/theme";
 import { useAuthStore } from "@/store/authStore";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
@@ -161,9 +162,52 @@ export function SettingsScreen() {
     lrclib: string;
   } | null>(null);
 
-  const s = useSettingsStore();
+  const s = useSettingsStore(
+    useShallow((st) => ({
+      accentTheme: st.accentTheme,
+      audioQuality: st.audioQuality,
+      autoplaySimilar: st.autoplaySimilar,
+      compactArtwork: st.compactArtwork,
+      crossfadeSeconds: st.crossfadeSeconds,
+      darkTone: st.darkTone,
+      dataSaverMode: st.dataSaverMode,
+      defaultPlaybackContext: st.defaultPlaybackContext,
+      disconnectLastFm: st.disconnectLastFm,
+      dynamicPlayerTint: st.dynamicPlayerTint,
+      eqEnabled: st.eqEnabled,
+      eqGains: st.eqGains,
+      eqPreset: st.eqPreset,
+      hapticsEnabled: st.hapticsEnabled,
+      hiddenPlaylistIds: st.hiddenPlaylistIds,
+      homeShowGlobalSections: st.homeShowGlobalSections,
+      homeShowShowcase: st.homeShowShowcase,
+      keepSpeedAcrossTracks: st.keepSpeedAcrossTracks,
+      language: st.language,
+      lastFmEnabled: st.lastFmEnabled,
+      lastFmMessage: st.lastFmMessage,
+      lastFmSessionKey: st.lastFmSessionKey,
+      lastFmStatus: st.lastFmStatus,
+      lastFmThreshold: st.lastFmThreshold,
+      lastFmUsername: st.lastFmUsername,
+      lowPowerVisuals: st.lowPowerVisuals,
+      lyricsAlign: st.lyricsAlign,
+      lyricsBlurInactive: st.lyricsBlurInactive,
+      lyricsSize: st.lyricsSize,
+      lyricsViewMode: st.lyricsViewMode,
+      patch: st.patch,
+      preferredCodec: st.preferredCodec,
+      prefetchNextTrack: st.prefetchNextTrack,
+      resetAll: st.resetAll,
+      showHiddenInLibrary: st.showHiddenInLibrary,
+      showWallpaper: st.showWallpaper,
+      uiDensity: st.uiDensity,
+      wallpaperOpacity: st.wallpaperOpacity,
+      widgetStyle: st.widgetStyle,
+      wifiOnlyDownloads: st.wifiOnlyDownloads,
+    })),
+  );
   const network = useNetworkSnapshot();
-  const offlineCount = useOfflineStore((st) => Object.keys(st.entries).length);
+  const offlineCount = useOfflineStore((st) => st.entryCount);
   const offlineBytes = useOfflineStore((st) => st.totalBytes);
   const clearOfflineCache = useOfflineStore((st) => st.clearAll);
 
@@ -601,7 +645,7 @@ export function SettingsScreen() {
                       </Text>
                     </View>
                     <Text style={[styles.rowSub, { color: c.textSecondary }]}>
-                      Reduce consumo de internet bajando bitrate a Opus bajo, evitando precargas y pidiendo carátulas compactas.
+                      Reduce consumo de internet usando HE-AAC eficiente (rápido por hardware en Android) y carátulas compactas en listas.
                     </Text>
                     {chipRow<DataSaverMode>(
                       [
@@ -1259,10 +1303,12 @@ export function SettingsScreen() {
           )}
         </ScrollView>
 
-        <EditProfileModal
-          visible={editProfileVisible}
-          onClose={() => setEditProfileVisible(false)}
-        />
+        {editProfileVisible ? (
+          <EditProfileModal
+            visible
+            onClose={() => setEditProfileVisible(false)}
+          />
+        ) : null}
       </SafeAreaView>
     </ThemeBackground>
   );

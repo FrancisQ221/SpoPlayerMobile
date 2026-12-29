@@ -26,7 +26,6 @@ export function ThemeBackground({
   const accentTheme = useSettingsStore((s) => s.accentTheme);
   const showWallpaper = useSettingsStore((s) => s.showWallpaper);
   const wallpaperOpacity = useSettingsStore((s) => s.wallpaperOpacity);
-  const lowPower = useSettingsStore((s) => s.lowPowerVisuals);
 
   const preset = getAccentTheme(accentTheme);
   const hasWallpaper = Boolean(showWallpaper && preset.wallpaper);
@@ -45,7 +44,7 @@ export function ThemeBackground({
         <Image
           source={preset.wallpaper}
           resizeMode="cover"
-          blurRadius={lowPower ? 0 : (preset.wallpaperBlur ?? 0)}
+          fadeDuration={0}
           style={[styles.wallpaper, { opacity: effectiveOpacity }]}
         />
       ) : null}

@@ -28,9 +28,11 @@ interface OfflineBatchProgress {
 
 interface OfflineState {
   entries: Record<string, OfflineTrackEntry>;
+  entryCount: number;
   downloadingIds: Record<string, boolean>;
   batchProgress: OfflineBatchProgress | null;
   totalBytes: number;
+  lastError: string | null;
 
   hydrate: () => void;
   isDownloaded: (trackId: string) => boolean;
@@ -97,9 +99,11 @@ export function formatBytes(bytes: number): string {
 
 export const useOfflineStore = create<OfflineState>((set, get) => ({
   entries: {},
+  entryCount: 0,
   downloadingIds: {},
   batchProgress: null,
   totalBytes: 0,
+  lastError: null,
 
   hydrate: () => {
     const saved = getCachedJson<Record<string, OfflineTrackEntry>>(
@@ -108,34 +112,51 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     );
     if (!saved || typeof saved !== "object") return;
 
-    const valid: Record<string, OfflineTrackEntry> = {};
-    let pruned = false;
-
-    try {
-      const dir = getOfflineDir();
-      for (const [id, entry] of Object.entries(saved)) {
-        if (!entry?.fileName || !entry?.track) {
-          pruned = true;
-          continue;
-        }
-        const f = new File(dir, entry.fileName);
-        if (f.exists && (f.size ?? 0) > MIN_VALID_BYTES) {
-          valid[id] = {
-            ...entry,
-            sizeBytes: f.size || entry.sizeBytes,
-          };
-        } else {
-          pruned = true;
-        }
+    // Load immediately from memory cache so cold start never stalls on disk I/O
+    const initial: Record<string, OfflineTrackEntry> = {};
+    for (const [id, entry] of Object.entries(saved)) {
+      if (entry?.fileName && entry?.track) {
+        initial[id] = entry;
       }
-    } catch {
-      Object.assign(valid, saved);
     }
+    set({
+      entries: initial,
+      entryCount: Object.keys(initial).length,
+      totalBytes: computeTotalBytes(initial),
+    });
 
-    set({ entries: valid, totalBytes: computeTotalBytes(valid) });
-    if (pruned) {
-      persistEntries(valid);
-    }
+    // Audit physical files asynchronously after startup settles
+    setTimeout(() => {
+      try {
+        const dir = getOfflineDir();
+        const current = get().entries;
+        const valid: Record<string, OfflineTrackEntry> = {};
+        let pruned = false;
+
+        for (const [id, entry] of Object.entries(current)) {
+          const f = new File(dir, entry.fileName);
+          if (f.exists && (f.size ?? 0) > MIN_VALID_BYTES) {
+            valid[id] = {
+              ...entry,
+              sizeBytes: f.size || entry.sizeBytes,
+            };
+          } else {
+            pruned = true;
+          }
+        }
+
+        if (pruned) {
+          set({
+            entries: valid,
+            entryCount: Object.keys(valid).length,
+            totalBytes: computeTotalBytes(valid),
+          });
+          persistEntries(valid);
+        }
+      } catch {
+        // Non-fatal background audit
+      }
+    }, 800);
   },
 
   isDownloaded: (trackId) => Boolean(get().entries[trackId]),
@@ -171,13 +192,19 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     const { audioQuality, preferredCodec, wifiOnlyDownloads } = useSettingsStore.getState();
     if (wifiOnlyDownloads && !options?.allowCellular) {
       const net = await getNetworkSnapshot(true);
-      if (net.type === "cellular" || net.isMetered || net.type === "offline") {
+      if (net.type === "offline") {
+        set({ lastError: "Sin conexión a internet." });
+        return false;
+      }
+      if (net.type === "cellular" || net.isMetered) {
+        set({ lastError: "Descarga bloqueada por «Solo en Wi-Fi»." });
         return false;
       }
     }
 
     set((s) => ({
       downloadingIds: { ...s.downloadingIds, [track.id]: true },
+      lastError: null,
     }));
 
     const dir = ensureOfflineDir();
@@ -186,30 +213,47 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     const finalFile = new File(dir, fileName);
 
     try {
-      const stream = await resolveAudioStream(track.id, {
-        quality: audioQuality,
-        preferredCodec,
-      });
+      const attemptDownload = async (skipCache: boolean) => {
+        const stream = await resolveAudioStream(track.id, {
+          quality: audioQuality,
+          preferredCodec,
+          skipCache,
+        });
 
-      if (partFile.exists) {
-        try {
-          partFile.delete();
-        } catch {
-          // ignore
+        if (partFile.exists) {
+          try {
+            partFile.delete();
+          } catch {
+            // ignore
+          }
+        }
+
+        // Do not spoof a browser User-Agent; match native player behavior for YouTube CDN
+        await File.downloadFileAsync(stream.url, partFile, {
+          idempotent: true,
+        });
+
+        const downloadedSize = partFile.size ?? 0;
+        if (!partFile.exists || downloadedSize < MIN_VALID_BYTES) {
+          throw new Error("Archivo descargado incompleto.");
+        }
+        return { stream, downloadedSize };
+      };
+
+      let result: { stream: Awaited<ReturnType<typeof resolveAudioStream>>; downloadedSize: number };
+      try {
+        result = await attemptDownload(false);
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        // Retry once with a fresh stream URL if a cached/signed CDN URL expired or returned 403/410
+        if (/\b(403|410|404)\b|incompleto/i.test(msg)) {
+          result = await attemptDownload(true);
+        } else {
+          throw firstErr;
         }
       }
 
-      await File.downloadFileAsync(stream.url, partFile, {
-        idempotent: true,
-        headers: {
-          "User-Agent": "Mozilla/5.0 SpoPlayerMobile",
-        },
-      });
-
-      const downloadedSize = partFile.size ?? 0;
-      if (!partFile.exists || downloadedSize < MIN_VALID_BYTES) {
-        throw new Error("Archivo descargado incompleto.");
-      }
+      const { stream, downloadedSize } = result;
 
       if (finalFile.exists) {
         try {
@@ -218,23 +262,31 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
           // ignore
         }
       }
-      partFile.move(finalFile);
+      await partFile.move(finalFile, { overwrite: true });
+      const verifiedFinal = new File(dir, fileName);
 
       const entry: OfflineTrackEntry = {
         trackId: track.id,
         track: compactTrackSnapshot(track),
         fileName,
-        sizeBytes: finalFile.size || downloadedSize,
+        sizeBytes: verifiedFinal.size || downloadedSize,
         codec: stream.codec,
         bitrate: stream.bitrate,
         downloadedAt: Date.now(),
       };
 
       const nextEntries = { ...get().entries, [track.id]: entry };
-      set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+      set({
+        entries: nextEntries,
+        entryCount: Object.keys(nextEntries).length,
+        totalBytes: computeTotalBytes(nextEntries),
+        lastError: null,
+      });
       persistEntries(nextEntries);
       return true;
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Error al descargar audio.";
+      set({ lastError: message });
       try {
         if (partFile.exists) partFile.delete();
       } catch {
@@ -305,7 +357,11 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     }
     const nextEntries = { ...get().entries };
     delete nextEntries[trackId];
-    set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+    set({
+      entries: nextEntries,
+      entryCount: Object.keys(nextEntries).length,
+      totalBytes: computeTotalBytes(nextEntries),
+    });
     persistEntries(nextEntries);
   },
 
@@ -326,7 +382,11 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
       changed = true;
     }
     if (changed) {
-      set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+      set({
+        entries: nextEntries,
+        entryCount: Object.keys(nextEntries).length,
+        totalBytes: computeTotalBytes(nextEntries),
+      });
       persistEntries(nextEntries);
     }
   },
@@ -340,7 +400,7 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     } catch {
       // ignore
     }
-    set({ entries: {}, totalBytes: 0, batchProgress: null });
+    set({ entries: {}, entryCount: 0, totalBytes: 0, batchProgress: null, lastError: null });
     persistEntries({});
   },
 }));

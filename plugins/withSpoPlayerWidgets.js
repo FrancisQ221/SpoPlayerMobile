@@ -942,9 +942,9 @@ object SpoPlayerWidgetStore {
     val prevColorUrl = sp.getString(KEY_COLOR_URL, "") ?: ""
 
     if (coverUrl.isNotBlank() && (coverUrl != prevColorUrl || cachedCoverBitmap == null)) {
-      // Update text/controls immediately, then download cover + extract track dominant color async
-      SpoPlayerWidgetRenderer.updateAll(appCtx)
+      // Update text/controls + download cover & extract dominant color off the RN/main thread
       executor.execute {
+        SpoPlayerWidgetRenderer.updateAll(appCtx)
         val bmp = downloadBitmap(coverUrl)
         if (bmp != null) {
           saveCoverToDisk(appCtx, bmp)
@@ -961,7 +961,9 @@ object SpoPlayerWidgetStore {
         }
       }
     } else {
-      SpoPlayerWidgetRenderer.updateAll(appCtx)
+      executor.execute {
+        SpoPlayerWidgetRenderer.updateAll(appCtx)
+      }
     }
   }
 
@@ -1035,8 +1037,13 @@ object SpoPlayerWidgetStore {
       while (bounds.outWidth / sample > target * 2 || bounds.outHeight / sample > target * 2) {
         sample *= 2
       }
-      val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+      val opts = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    } catch (_: OutOfMemoryError) {
+      null
     } catch (_: Exception) {
       null
     } finally {
@@ -1336,19 +1343,41 @@ object SpoPlayerWidgetRenderer {
 
   fun updateAll(context: Context) {
     val mgr = AppWidgetManager.getInstance(context)
+    val miniIds = mgr.getAppWidgetIds(ComponentName(context, MiniBarWidgetProvider::class.java))
+    val classicIds = mgr.getAppWidgetIds(ComponentName(context, ClassicPlayerWidgetProvider::class.java))
+    val compactIds = mgr.getAppWidgetIds(ComponentName(context, CompactCoverWidgetProvider::class.java))
+    val lyricsIds = mgr.getAppWidgetIds(ComponentName(context, LyricsShortcutsWidgetProvider::class.java))
+
+    // Zero bitmap allocations when no SpoPlayer widgets are placed on the home screen
+    if (miniIds.isEmpty() && classicIds.isEmpty() && compactIds.isEmpty() && lyricsIds.isEmpty()) {
+      return
+    }
+
     val state = SpoPlayerWidgetStore.readState(context)
 
-    mgr.getAppWidgetIds(ComponentName(context, MiniBarWidgetProvider::class.java)).forEach { id ->
-      mgr.updateAppWidget(id, buildMiniBar(context, state))
+    if (miniIds.isNotEmpty()) {
+      try {
+        val views = buildMiniBar(context, state)
+        miniIds.forEach { id -> mgr.updateAppWidget(id, views) }
+      } catch (_: Throwable) {}
     }
-    mgr.getAppWidgetIds(ComponentName(context, ClassicPlayerWidgetProvider::class.java)).forEach { id ->
-      mgr.updateAppWidget(id, buildClassic(context, state))
+    if (classicIds.isNotEmpty()) {
+      try {
+        val views = buildClassic(context, state)
+        classicIds.forEach { id -> mgr.updateAppWidget(id, views) }
+      } catch (_: Throwable) {}
     }
-    mgr.getAppWidgetIds(ComponentName(context, CompactCoverWidgetProvider::class.java)).forEach { id ->
-      mgr.updateAppWidget(id, buildCompact(context, state))
+    if (compactIds.isNotEmpty()) {
+      try {
+        val views = buildCompact(context, state)
+        compactIds.forEach { id -> mgr.updateAppWidget(id, views) }
+      } catch (_: Throwable) {}
     }
-    mgr.getAppWidgetIds(ComponentName(context, LyricsShortcutsWidgetProvider::class.java)).forEach { id ->
-      mgr.updateAppWidget(id, buildLyrics(context, state))
+    if (lyricsIds.isNotEmpty()) {
+      try {
+        val views = buildLyrics(context, state)
+        lyricsIds.forEach { id -> mgr.updateAppWidget(id, views) }
+      } catch (_: Throwable) {}
     }
   }
 

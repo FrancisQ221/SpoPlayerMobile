@@ -153,15 +153,15 @@ function selectFormatOrder(
   quality: AudioQuality,
   preferredCodec: AudioCodec,
 ): number[] {
+  // Always favor hardware-decoded AAC (mp4) on Android for fast start and zero stutters
+  // unless the user explicitly selected Opus in non-low quality.
   if (quality === "low") {
-    return preferredCodec === "aac"
-      ? [139, 140, 249, 250, 251]
-      : [249, 139, 250, 140, 251];
+    return [139, 140, 249, 250, 251];
   }
   if (quality === "standard") {
     return preferredCodec === "aac"
       ? [140, 139, 250, 251, 249]
-      : [140, 250, 251, 249, 139];
+      : [250, 140, 251, 249, 139];
   }
   return preferredCodec === "aac"
     ? [140, 139, 251, 250, 249]
@@ -1064,7 +1064,7 @@ async function assertStreamReachable(
   signal?: AbortSignal,
 ): Promise<void> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
+  const timer = setTimeout(() => ctrl.abort(), 2500);
   const onAbort = () => ctrl.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
@@ -1250,7 +1250,11 @@ export async function resolveAudioStream(
       const isOpus = mimeType.includes("opus") || mimeType.includes("webm");
       const contentLength = Number(chosen.contentLength) || undefined;
 
-      await assertStreamReachable(url, contentLength, options.signal);
+      // Skip redundant probe round-trip once a working profile is confirmed (cuts startup latency dramatically).
+      // If ExoPlayer hits an error, playerStore automatically retries with skipCache=true.
+      if (lastWorkingProfile !== profile || options.skipCache) {
+        await assertStreamReachable(url, contentLength, options.signal);
+      }
 
       let expiresAt: string | null = null;
       let expiresAtMs = Date.now() + 4 * 60 * 60 * 1000;

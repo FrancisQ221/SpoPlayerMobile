@@ -17,7 +17,7 @@ interface TrackRowProps {
   indexLabel?: string;
 }
 
-export function TrackRow({
+function TrackRowComponent({
   track,
   isActive,
   isLiked,
@@ -175,6 +175,8 @@ export function TrackRow({
     </Pressable>
   );
 }
+
+export const TrackRow = React.memo(TrackRowComponent);
 
 const styles = StyleSheet.create({
   container: {

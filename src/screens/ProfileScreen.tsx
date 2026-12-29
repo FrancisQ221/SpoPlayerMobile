@@ -31,7 +31,7 @@ export function ProfileScreen() {
   const logout = useAuthStore((s) => s.logout);
   const likesCount = useLibraryStore((s) => s.likes.length);
   const playlistsCount = useLibraryStore((s) => s.playlists.length);
-  const offlineCount = useOfflineStore((s) => Object.keys(s.entries).length);
+  const offlineCount = useOfflineStore((s) => s.entryCount);
   const pendingSyncCount = useLibraryStore((s) => s.pendingSyncCount);
   const playsCount = useStatsStore((s) => s.records.length);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -336,7 +336,9 @@ export function ProfileScreen() {
           </Pressable>
         </ScrollView>
 
-        <EditProfileModal visible={editVisible} onClose={() => setEditVisible(false)} />
+        {editVisible ? (
+          <EditProfileModal visible onClose={() => setEditVisible(false)} />
+        ) : null}
       </SafeAreaView>
     </ThemeBackground>
   );

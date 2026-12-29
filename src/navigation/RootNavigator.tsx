@@ -32,9 +32,15 @@ const SearchNav = createNativeStackNavigator<SearchStackParamList>();
 const LibraryNav = createNativeStackNavigator<LibraryStackParamList>();
 const ProfileNav = createNativeStackNavigator<ProfileStackParamList>();
 
+const SHARED_STACK_OPTIONS = {
+  headerShown: false,
+  freezeOnBlur: true,
+  animation: "slide_from_right" as const,
+};
+
 function HomeStack() {
   return (
-    <HomeNav.Navigator screenOptions={{ headerShown: false }}>
+    <HomeNav.Navigator screenOptions={SHARED_STACK_OPTIONS}>
       <HomeNav.Screen name="HomeMain" component={HomeScreen} />
       <HomeNav.Screen name="Playlist" component={PlaylistScreen} />
       <HomeNav.Screen name="Artist" component={ArtistScreen} />
@@ -46,7 +52,7 @@ function HomeStack() {
 
 function SearchStack() {
   return (
-    <SearchNav.Navigator screenOptions={{ headerShown: false }}>
+    <SearchNav.Navigator screenOptions={SHARED_STACK_OPTIONS}>
       <SearchNav.Screen name="SearchMain" component={SearchScreen} />
       <SearchNav.Screen name="Playlist" component={PlaylistScreen} />
       <SearchNav.Screen name="Artist" component={ArtistScreen} />
@@ -58,7 +64,7 @@ function SearchStack() {
 
 function LibraryStack() {
   return (
-    <LibraryNav.Navigator screenOptions={{ headerShown: false }}>
+    <LibraryNav.Navigator screenOptions={SHARED_STACK_OPTIONS}>
       <LibraryNav.Screen name="LibraryMain" component={LibraryScreen} />
       <LibraryNav.Screen name="Playlist" component={PlaylistScreen} />
       <LibraryNav.Screen name="Artist" component={ArtistScreen} />
@@ -70,7 +76,7 @@ function LibraryStack() {
 
 function ProfileStack() {
   return (
-    <ProfileNav.Navigator screenOptions={{ headerShown: false }}>
+    <ProfileNav.Navigator screenOptions={SHARED_STACK_OPTIONS}>
       <ProfileNav.Screen name="ProfileMain" component={ProfileScreen} />
       <ProfileNav.Screen name="Playlist" component={PlaylistScreen} />
       <ProfileNav.Screen name="Artist" component={ArtistScreen} />
@@ -91,6 +97,9 @@ export function RootNavigator() {
       <Tab.Navigator
         screenOptions={({ route }) => ({
           headerShown: false,
+          lazy: true,
+          freezeOnBlur: true,
+          tabBarHideOnKeyboard: true,
           tabBarStyle: {
             backgroundColor: c.bgPrimary,
             borderTopColor: c.borderPrimary,

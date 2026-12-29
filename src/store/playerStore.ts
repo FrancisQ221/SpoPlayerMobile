@@ -205,16 +205,18 @@ function pickNextTrackIndex(state: PlayerState): number {
 function prefetchNextIfAvailable(state: PlayerState): void {
   const settings = useSettingsStore.getState();
   if (!settings.prefetchNextTrack) return;
-  if (isDataSaverActive(settings.dataSaverMode, getCachedNetworkSnapshot())) return;
   const nextIdx = pickNextTrackIndex(state);
   const nextTrack = nextIdx >= 0 ? state.queue[nextIdx] : undefined;
   if (!nextTrack || nextTrack.id === state.currentTrack?.id) return;
   if (isLocalTrackId(nextTrack.id) || useOfflineStore.getState().isDownloaded(nextTrack.id)) {
     return;
   }
+  // Only resolves a tiny ~8KB JSON stream URL (NOT the audio bytes), keeping skips instant
+  // even with Data Saver enabled on cellular.
+  const saving = isDataSaverActive(settings.dataSaverMode, getCachedNetworkSnapshot());
   prefetchAudioStream(nextTrack.id, {
-    quality: settings.audioQuality,
-    preferredCodec: settings.preferredCodec,
+    quality: saving ? "low" : settings.audioQuality,
+    preferredCodec: saving ? "aac" : settings.preferredCodec,
   });
 }
 
@@ -660,8 +662,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
 
-        const effectivePrefs = await resolveEffectiveStreamPrefs();
-        if (ctrl.signal.aborted) return;
+        const netSnap = getCachedNetworkSnapshot();
+        const savingNow = isDataSaverActive(latestSettings.dataSaverMode, netSnap);
+        const effectivePrefs = savingNow
+          ? { quality: "low" as const, preferredCodec: "aac" as const, dataSaverActive: true }
+          : {
+              quality: latestSettings.audioQuality,
+              preferredCodec: latestSettings.preferredCodec,
+              dataSaverActive: false,
+            };
+        // Refresh cached network state lazily in the background without blocking playback start
+        void resolveEffectiveStreamPrefs();
 
         const stream = await resolveAudioStream(track.id, {
           quality: effectivePrefs.quality,

@@ -1,4 +1,4 @@
-import { DeviceEventEmitter, NativeModules, Platform } from "react-native";
+import { AppState, DeviceEventEmitter, NativeModules, Platform } from "react-native";
 import { usePlayerStore } from "@/store/playerStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useSettingsStore } from "@/store/settingsStore";
@@ -17,7 +17,10 @@ const nativeWidgets: NativeWidgetsModule | undefined =
     : undefined;
 
 let lastPayloadKey = "";
-let lastPositionPushAt = 0;
+let lastPushAtMs = 0;
+let lastPosBucket = -1;
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+const POSITION_PUSH_INTERVAL_MS = 10_000;
 
 function computeLyricSnippet(): { prev: string; cur: string; next: string } {
   const { lyrics, positionMs, lyricsOffsetMs, currentTrack } = usePlayerStore.getState();
@@ -64,7 +67,7 @@ export function pushWidgetState(force = false): void {
   const track = player.currentTrack;
   const snippet = computeLyricSnippet();
   const theme = getAccentTheme(settings.accentTheme);
-  const posBucket = Math.floor(player.positionMs / 3000);
+  const posBucket = Math.floor((player.positionMs || 0) / POSITION_PUSH_INTERVAL_MS);
 
   const structuralKey = [
     track?.id ?? "",
@@ -78,14 +81,15 @@ export function pushWidgetState(force = false): void {
 
   const now = Date.now();
   if (!force && structuralKey === lastPayloadKey) {
-    if (now - lastPositionPushAt < 3000 && posBucket === Math.floor(lastPositionPushAt / 3000)) {
+    if (!player.isPlaying) return;
+    if (posBucket === lastPosBucket || now - lastPushAtMs < POSITION_PUSH_INTERVAL_MS) {
       return;
     }
-    if (!player.isPlaying) return;
   }
 
   lastPayloadKey = structuralKey;
-  lastPositionPushAt = now;
+  lastPushAtMs = now;
+  lastPosBucket = posBucket;
 
   const payload = {
     title: track?.title || "SpoPlayer",
@@ -147,6 +151,22 @@ function handleWidgetAction(action: string): void {
   }
 }
 
+function scheduleWidgetPush(force = false): void {
+  if (force) {
+    if (pushTimer) {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+    }
+    pushWidgetState(true);
+    return;
+  }
+  if (pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    pushWidgetState(false);
+  }, 150);
+}
+
 export function initWidgetBridge(): () => void {
   if (Platform.OS !== "android" || !nativeWidgets) {
     return () => {};
@@ -155,13 +175,18 @@ export function initWidgetBridge(): () => void {
   pushWidgetState(true);
 
   const unsubPlayer = usePlayerStore.subscribe(() => {
-    pushWidgetState(false);
+    scheduleWidgetPush(false);
   });
   const unsubLibrary = useLibraryStore.subscribe(() => {
-    pushWidgetState(false);
+    scheduleWidgetPush(false);
   });
   const unsubSettings = useSettingsStore.subscribe(() => {
-    pushWidgetState(false);
+    scheduleWidgetPush(false);
+  });
+  const appStateSub = AppState.addEventListener("change", (nextState) => {
+    if (nextState === "background" || nextState === "inactive") {
+      scheduleWidgetPush(true);
+    }
   });
   const actionSub = DeviceEventEmitter.addListener(
     "spoplayer_widget_action",
@@ -169,9 +194,14 @@ export function initWidgetBridge(): () => void {
   );
 
   return () => {
+    if (pushTimer) {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+    }
     unsubPlayer();
     unsubLibrary();
     unsubSettings();
+    appStateSub.remove();
     actionSub.remove();
   };
 }

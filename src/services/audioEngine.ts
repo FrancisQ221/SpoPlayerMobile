@@ -156,7 +156,7 @@ class NativeAudioEngine {
       }
     }
 
-    const player = createAudioPlayer({ uri: url }, { updateInterval: 350 });
+    const player = createAudioPlayer({ uri: url }, { updateInterval: 500 });
     this.player = player;
     this.attachListener(player);
     this.applyAudioParams(player, options);

@@ -38,7 +38,7 @@ export function LibraryScreen() {
   const playlists = useLibraryStore((s) => s.playlists);
   const savedCatalog = useLibraryStore((s) => s.savedCatalog);
   const toggleSaveCatalog = useLibraryStore((s) => s.toggleSaveCatalog);
-  const offlineCount = useOfflineStore((s) => Object.keys(s.entries).length);
+  const offlineCount = useOfflineStore((s) => s.entryCount);
   const offlineBytes = useOfflineStore((s) => s.totalBytes);
   const localTracksCount = useLocalAudioStore((s) => s.tracks.length);
   const refresh = useLibraryStore((s) => s.refresh);
@@ -705,17 +705,19 @@ export function LibraryScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-      <ImportPlaylistModal
-        visible={importVisible}
-        onClose={() => setImportVisible(false)}
-        onImported={(pl) =>
-          navigation.navigate("Playlist", {
-            kind: "user",
-            id: pl.id,
-            title: pl.title,
-          })
-        }
-      />
+      {importVisible ? (
+        <ImportPlaylistModal
+          visible
+          onClose={() => setImportVisible(false)}
+          onImported={(pl) =>
+            navigation.navigate("Playlist", {
+              kind: "user",
+              id: pl.id,
+              title: pl.title,
+            })
+          }
+        />
+      ) : null}
 
       <Modal
         visible={Boolean(editingPlaylist)}

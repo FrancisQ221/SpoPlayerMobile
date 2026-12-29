@@ -23,10 +23,17 @@ import { getRadioTracks } from "@/services/innertube";
 import { navigateToSharedEntity } from "@/navigation/navigationRef";
 import { formatArtists } from "@/types/models";
 
+import type { Track } from "@/types/models";
+
 export function PlaylistModal() {
+  const track = usePlayerStore((s) => s.playlistModalTrack);
+  if (!track) return null;
+  return <PlaylistModalContent track={track} />;
+}
+
+function PlaylistModalContent({ track }: { track: Track }) {
   const c = useThemeColors();
   const insets = useSafeAreaInsets();
-  const track = usePlayerStore((s) => s.playlistModalTrack);
   const removeLabel = usePlayerStore((s) => s.playlistModalRemoveLabel);
   const onRemove = usePlayerStore((s) => s.playlistModalOnRemove);
   const close = usePlayerStore((s) => s.closePlaylistModal);
@@ -35,9 +42,9 @@ export function PlaylistModal() {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const closePlayerModal = usePlayerStore((s) => s.closePlayerModal);
   const playlists = useLibraryStore((s) => s.playlists);
-  const isLiked = useLibraryStore((s) => (track ? s.likedIds.has(track.id) : false));
-  const isOffline = useOfflineStore((s) => (track ? Boolean(s.entries[track.id]) : false));
-  const isDownloading = useOfflineStore((s) => (track ? Boolean(s.downloadingIds[track.id]) : false));
+  const isLiked = useLibraryStore((s) => s.likedIds.has(track.id));
+  const isOffline = useOfflineStore((s) => Boolean(s.entries[track.id]));
+  const isDownloading = useOfflineStore((s) => Boolean(s.downloadingIds[track.id]));
   const downloadTrack = useOfflineStore((s) => s.downloadTrack);
   const removeOfflineTrack = useOfflineStore((s) => s.removeTrack);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
@@ -47,8 +54,6 @@ export function PlaylistModal() {
 
   const [newTitle, setNewTitle] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  if (!track) return null;
 
   const handleAdd = async (playlistId: string, title: string) => {
     setBusyId(playlistId);
@@ -237,14 +242,27 @@ export function PlaylistModal() {
                 void (async () => {
                   const ok = await downloadTrack(target);
                   if (!ok) {
+                    const reason = useOfflineStore.getState().lastError;
                     Alert.alert(
                       "Sin descargar",
-                      "Puede que «Solo en Wi-Fi» esté activo o no haya conexión. ¿Deseas intentar con datos móviles?",
+                      reason
+                        ? `${reason}\n\n¿Deseas intentar con datos móviles?`
+                        : "Puede que «Solo en Wi-Fi» esté activo o no haya conexión. ¿Deseas intentar con datos móviles?",
                       [
                         { text: "Cancelar", style: "cancel" },
                         {
                           text: "Usar datos",
-                          onPress: () => void downloadTrack(target, { allowCellular: true }),
+                          onPress: () => {
+                            void downloadTrack(target, { allowCellular: true }).then((retryOk) => {
+                              if (!retryOk) {
+                                Alert.alert(
+                                  "Error de descarga",
+                                  useOfflineStore.getState().lastError ||
+                                    "No se pudo guardar la canción en caché offline.",
+                                );
+                              }
+                            });
+                          },
                         },
                       ],
                     );

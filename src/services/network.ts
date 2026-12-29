@@ -28,7 +28,7 @@ const UNKNOWN_SNAPSHOT: NetworkSnapshot = {
 
 let cachedSnapshot: NetworkSnapshot = UNKNOWN_SNAPSHOT;
 let cachedAtMs = 0;
-const SNAPSHOT_TTL_MS = 4_000;
+const SNAPSHOT_TTL_MS = 15_000;
 
 export async function getNetworkSnapshot(force = false): Promise<NetworkSnapshot> {
   if (!force && Date.now() - cachedAtMs < SNAPSHOT_TTL_MS) {
@@ -100,8 +100,9 @@ export async function resolveEffectiveStreamPrefs(): Promise<{
   if (dataSaverActive) {
     return {
       quality: "low",
-      // Opus sounds noticeably cleaner than AAC at low bitrates and uses fewer bytes
-      preferredCodec: "opus",
+      // HE-AAC (itag 139, ~48 kbps) uses ~same bytes as Opus but is hardware-decoded on Android
+      // for instant startup and zero choppy playback/stutters.
+      preferredCodec: "aac",
       dataSaverActive: true,
       network,
     };

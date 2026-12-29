@@ -5,7 +5,7 @@ Aplicación **nativa** de SpoPlayer para **Android** (y compatible con **iOS**) 
 ## Instalación rápida en Android (sin compilar)
 
 1. Abre la página de descargas: **[Latest Preview Release (APK)](https://github.com/FrancisQ221/SpoPlayerMobile/releases/tag/latest-preview)**
-2. Descarga el archivo **`SpoPlayerMobile-0.1.55-preview.apk`** en tu teléfono.
+2. Descarga el archivo **`SpoPlayerMobile-0.1.55-preview-arm64-v8a.apk`** en tu teléfono (recomendado, **14.5 MB**; usa `armeabi-v7a` solo en teléfonos antiguos de 32 bits).
 3. Toca el archivo descargado para instalarlo (si Android lo pide, permite **«Instalar apps desconocidas»** para tu navegador o gestor de archivos).
 4. Abre **SpoPlayer** e inicia sesión con tu cuenta de escritorio (o crea una nueva y confirma el correo que recibirás).
 

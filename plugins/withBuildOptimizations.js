@@ -1,4 +1,5 @@
 const {
+  withAndroidManifest,
   withAppBuildGradle,
   withGradleProperties,
 } = require("expo/config-plugins");
@@ -36,6 +37,20 @@ const ABI_SPLITS_BLOCK = `
 `;
 
 function withBuildOptimizations(config) {
+  // 0. Prevent Android Auto Backup from uploading private offline audio cache (.spocache)
+  config = withAndroidManifest(config, (cfg) => {
+    const app = cfg.modResults.manifest.application?.[0];
+    if (app && app.$) {
+      app.$["android:allowBackup"] = "false";
+    }
+    const activities = app?.activity || [];
+    const main = activities.find((a) => a.$ && a.$["android:name"] === ".MainActivity");
+    if (main && main.$) {
+      main.$["android:windowSoftInputMode"] = "adjustResize";
+    }
+    return cfg;
+  });
+
   // 1. Force shrinking, R8, compressed native libs, and strip unused GIF native decoder
   config = withGradleProperties(config, (cfg) => {
     for (const [key, value] of Object.entries(GRADLE_PROPS_OVERRIDES)) {

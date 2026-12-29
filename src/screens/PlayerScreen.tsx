@@ -34,6 +34,13 @@ import { formatArtists, formatDuration } from "@/types/models";
 type PlayerTab = "player" | "lyrics" | "zen" | "queue";
 
 export function PlayerScreen() {
+  const visible = usePlayerStore((s) => s.playerModalVisible);
+  const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
+  if (!visible || !hasTrack) return null;
+  return <PlayerScreenContent />;
+}
+
+function PlayerScreenContent() {
   const c = useThemeColors();
   const { width, height } = useWindowDimensions();
   const artSize = Math.max(190, Math.min(width - 64, Math.round(height * 0.34), 310));
@@ -1029,11 +1036,13 @@ export function PlayerScreen() {
           )}
         </SafeAreaView>
 
-        <PlayerExtrasSheet
-          visible={extrasTab !== null}
-          initialTab={extrasTab ?? "speed"}
-          onClose={() => setExtrasTab(null)}
-        />
+        {extrasTab !== null ? (
+          <PlayerExtrasSheet
+            visible
+            initialTab={extrasTab}
+            onClose={() => setExtrasTab(null)}
+          />
+        ) : null}
 
         {/* Lyrics Source Switcher */}
         <Modal
