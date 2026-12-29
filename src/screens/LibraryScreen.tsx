@@ -42,6 +42,7 @@ export function LibraryScreen() {
   const hiddenPlaylistIds = useSettingsStore((s) => s.hiddenPlaylistIds);
   const showHiddenInLibrary = useSettingsStore((s) => s.showHiddenInLibrary);
   const toggleHiddenPlaylist = useSettingsStore((s) => s.toggleHiddenPlaylist);
+  const patchSettings = useSettingsStore((s) => s.patch);
 
   const [refreshing, setRefreshing] = useState(false);
   const [createVisible, setCreateVisible] = useState(false);
@@ -107,6 +108,25 @@ export function LibraryScreen() {
     }
   };
 
+  const hiddenCount = useMemo(
+    () => playlists.filter((pl) => hiddenPlaylistIds.includes(pl.id)).length,
+    [playlists, hiddenPlaylistIds],
+  );
+
+  const handleRestoreAllHidden = () => {
+    Alert.alert(
+      "Eliminar de ocultos",
+      `¿Quieres volver a mostrar todas las playlists ocultas (${hiddenCount}) en tu Biblioteca?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Mostrar todas",
+          onPress: () => patchSettings({ hiddenPlaylistIds: [], showHiddenInLibrary: false }),
+        },
+      ],
+    );
+  };
+
   const openPlaylistActions = (pl: UserPlaylist) => {
     const isHidden = hiddenPlaylistIds.includes(pl.id);
     Alert.alert(pl.title, "¿Qué deseas hacer con esta playlist?", [
@@ -120,7 +140,7 @@ export function LibraryScreen() {
         },
       },
       {
-        text: isHidden ? "Mostrar en Biblioteca" : "Ocultar de Inicio",
+        text: isHidden ? "Eliminar de ocultos" : "Ocultar",
         onPress: () => toggleHiddenPlaylist(pl.id),
       },
       {
@@ -237,6 +257,69 @@ export function LibraryScreen() {
               ) : null}
             </View>
           ) : null}
+
+          {hiddenCount > 0 ? (
+            <View style={styles.hiddenBar}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.hiddenPill,
+                  {
+                    backgroundColor: showHiddenInLibrary
+                      ? c.bgToolboxActive
+                      : c.bgElevated,
+                    borderColor: showHiddenInLibrary
+                      ? c.borderAccentSoft
+                      : c.borderPrimary,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+                onPress={() =>
+                  patchSettings({ showHiddenInLibrary: !showHiddenInLibrary })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={
+                  showHiddenInLibrary
+                    ? "Ocultar playlists ocultas"
+                    : "Mostrar playlists ocultas"
+                }
+              >
+                <Ionicons
+                  name={showHiddenInLibrary ? "eye-off-outline" : "eye-outline"}
+                  size={15}
+                  color={showHiddenInLibrary ? c.accentPrimary : c.textPrimary}
+                />
+                <Text
+                  style={[
+                    styles.hiddenPillText,
+                    { color: showHiddenInLibrary ? c.accentPrimary : c.textPrimary },
+                  ]}
+                >
+                  {showHiddenInLibrary
+                    ? `Ocultar (${hiddenCount})`
+                    : `Mostrar ocultas (${hiddenCount})`}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.hiddenPill,
+                  {
+                    backgroundColor: c.bgElevated,
+                    borderColor: c.borderPrimary,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+                onPress={handleRestoreAllHidden}
+                accessibilityRole="button"
+                accessibilityLabel="Eliminar todas de ocultos"
+              >
+                <Ionicons name="refresh-outline" size={15} color={c.accentPrimary} />
+                <Text style={[styles.hiddenPillText, { color: c.accentPrimary }]}>
+                  Eliminar de ocultos
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           {/* Favoritos */}
           <Pressable
             style={({ pressed }) => [
@@ -324,22 +407,73 @@ export function LibraryScreen() {
                       : pl.description || (pl.isPublic ? "Pública" : "Privada")}
                   </Text>
                 </View>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    openPlaylistActions(pl);
-                  }}
-                  hitSlop={8}
-                  style={styles.moreBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Opciones de playlist"
-                >
-                  <Ionicons
-                    name="ellipsis-vertical"
-                    size={18}
-                    color={c.textTertiary}
-                  />
-                </Pressable>
+                <View style={styles.rowActions}>
+                  {isHidden ? (
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        toggleHiddenPlaylist(pl.id);
+                      }}
+                      hitSlop={6}
+                      style={[
+                        styles.rowActionPill,
+                        {
+                          backgroundColor: c.bgToolboxActive,
+                          borderColor: c.borderAccentSoft,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Eliminar de ocultos"
+                    >
+                      <Ionicons
+                        name="eye-outline"
+                        size={14}
+                        color={c.accentPrimary}
+                      />
+                      <Text
+                        style={[
+                          styles.rowActionPillText,
+                          { color: c.accentPrimary },
+                        ]}
+                      >
+                        Quitar
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        toggleHiddenPlaylist(pl.id);
+                      }}
+                      hitSlop={8}
+                      style={styles.moreBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ocultar playlist"
+                    >
+                      <Ionicons
+                        name="eye-off-outline"
+                        size={17}
+                        color={c.textTertiary}
+                      />
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      openPlaylistActions(pl);
+                    }}
+                    hitSlop={8}
+                    style={styles.moreBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Opciones de playlist"
+                  >
+                    <Ionicons
+                      name="ellipsis-vertical"
+                      size={18}
+                      color={c.textTertiary}
+                    />
+                  </Pressable>
+                </View>
               </Pressable>
             );
           })}
@@ -574,6 +708,43 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13.5,
     paddingVertical: 2,
+  },
+  hiddenBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 4,
+  },
+  hiddenPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  hiddenPillText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  rowActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  rowActionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  rowActionPillText: {
+    fontSize: 11.5,
+    fontWeight: "700",
   },
   addBtn: {
     width: 40,
