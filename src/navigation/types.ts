@@ -6,7 +6,7 @@ import type {
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 export interface PlaylistRouteParams {
-  kind: "likes" | "user" | "album" | "catalog";
+  kind: "likes" | "offline" | "local" | "user" | "album" | "catalog";
   id?: string;
   title?: string;
 }
@@ -20,7 +20,18 @@ export type SharedStackParamList = {
   Playlist: PlaylistRouteParams;
   Artist: ArtistRouteParams;
   Stats: undefined;
-  Settings: { initialTab?: "playback" | "lyrics" | "appearance" | "lastfm" | "library" | "about" } | undefined;
+  Settings:
+    | {
+        initialTab?:
+          | "account"
+          | "playback"
+          | "lyrics"
+          | "appearance"
+          | "lastfm"
+          | "library"
+          | "about";
+      }
+    | undefined;
 };
 
 export type HomeStackParamList = SharedStackParamList & {

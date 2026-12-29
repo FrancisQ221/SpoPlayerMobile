@@ -985,10 +985,41 @@ object SpoPlayerWidgetStore {
     }
   }
 
-  private fun downloadBitmap(rawUrl: String): Bitmap? {
+  fun extractArtworkPalette(rawUrl: String): String? {
+    val thumbUrl = toCompactArtworkUrl(rawUrl, 120)
+    val bmp = if (rawUrl.isNotBlank() && (rawUrl == lastLoadedUrl || thumbUrl == lastLoadedUrl) && cachedCoverBitmap != null) {
+      cachedCoverBitmap
+    } else {
+      downloadBitmap(thumbUrl, 120)
+    } ?: return null
+    val accent = extractVibrantDominantColor(bmp)
+    val darkBg = deriveDarkTint(accent)
+    val accentHex = String.format("#%06X", 0xFFFFFF and accent)
+    val darkHex = String.format("#%06X", 0xFFFFFF and darkBg)
+    return JSONObject().put("accent", accentHex).put("darkBg", darkHex).toString()
+  }
+
+  private fun toCompactArtworkUrl(rawUrl: String, size: Int): String {
+    if (rawUrl.isBlank()) return rawUrl
+    val lower = rawUrl.lowercase()
+    if (lower.contains("googleusercontent.com") || lower.contains("ggpht.com")) {
+      val suffix = "=w$size-h$size-l80-rj"
+      val wh = Regex("=w\\\\d+-h\\\\d+(?:-[a-zA-Z0-9_-]+)*")
+      if (wh.containsMatchIn(rawUrl)) return wh.replace(rawUrl, suffix)
+      val s = Regex("=s\\\\d+(?:-[a-zA-Z0-9_-]+)*")
+      if (s.containsMatchIn(rawUrl)) return s.replace(rawUrl, suffix)
+      return rawUrl + suffix
+    }
+    if (lower.contains("i.ytimg.com/vi/")) {
+      return rawUrl.replace(Regex("/(maxresdefault|sddefault|hqdefault|mqdefault)\\\\.jpg"), if (size <= 160) "/default.jpg" else "/mqdefault.jpg")
+    }
+    return rawUrl
+  }
+
+  private fun downloadBitmap(rawUrl: String, target: Int = 240): Bitmap? {
     var conn: HttpURLConnection? = null
     return try {
-      val url = URL(rawUrl)
+      val url = URL(toCompactArtworkUrl(rawUrl, target))
       conn = (url.openConnection() as HttpURLConnection).apply {
         connectTimeout = 5000
         readTimeout = 6000
@@ -1001,7 +1032,6 @@ object SpoPlayerWidgetStore {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       var sample = 1
-      val target = 320
       while (bounds.outWidth / sample > target * 2 || bounds.outHeight / sample > target * 2) {
         sample *= 2
       }
@@ -1595,6 +1625,53 @@ class SpoPlayerWidgetsModule(reactContext: ReactApplicationContext) :
   @ReactMethod
   fun refreshWidgets() {
     SpoPlayerWidgetRenderer.updateAll(reactApplicationContext)
+  }
+
+  @ReactMethod
+  fun extractArtworkColor(rawUrl: String, promise: Promise) {
+    Thread {
+      try {
+        val result = SpoPlayerWidgetStore.extractArtworkPalette(rawUrl)
+        promise.resolve(result)
+      } catch (_: Exception) {
+        promise.resolve(null)
+      }
+    }.start()
+  }
+
+  @ReactMethod
+  fun getNetworkInfo(promise: Promise) {
+    try {
+      val cm = reactApplicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+        as? android.net.ConnectivityManager
+      if (cm == null) {
+        promise.resolve("""{"type":"unknown","isMetered":false,"systemDataSaver":false}""")
+        return
+      }
+      val active = cm.activeNetwork
+      val caps = if (active != null) cm.getNetworkCapabilities(active) else null
+      val type = when {
+        caps == null -> "offline"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+          caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+        else -> "unknown"
+      }
+      val isMetered = cm.isActiveNetworkMetered
+      val systemDataSaver = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+        cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+      } else {
+        false
+      }
+      val json = org.json.JSONObject()
+        .put("type", type)
+        .put("isMetered", isMetered)
+        .put("systemDataSaver", systemDataSaver)
+        .toString()
+      promise.resolve(json)
+    } catch (_: Exception) {
+      promise.resolve("""{"type":"unknown","isMetered":false,"systemDataSaver":false}""")
+    }
   }
 }
 

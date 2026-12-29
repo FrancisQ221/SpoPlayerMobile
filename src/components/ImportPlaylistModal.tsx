@@ -1,28 +1,32 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing } from "@/theme";
+import { searchMusic } from "@/services/innertube";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useThemeColors } from "@/store/settingsStore";
 import {
   IMPORT_SOURCE_LABELS,
   importPlaylistFromUrl,
   tryDetectImportSource,
+  type ImportedRawTrack,
   type ImportPlaylistResult,
   type ImportProgress,
 } from "@/services/playlistImport";
-import type { UserPlaylist } from "@/types/models";
+import { formatArtists, type Track, type UserPlaylist } from "@/types/models";
 
 interface ImportPlaylistModalProps {
   visible: boolean;
@@ -45,14 +49,23 @@ export function ImportPlaylistModal({
 }: ImportPlaylistModalProps) {
   const c = useThemeColors();
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
+  const addTrackToPlaylist = useLibraryStore((s) => s.addTrackToPlaylist);
+  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const refresh = useLibraryStore((s) => s.refresh);
 
   const [url, setUrl] = useState("");
+  const [target, setTarget] = useState<"playlist" | "likes">("playlist");
   const [makePublic, setMakePublic] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportPlaylistResult | null>(null);
+
+  // Manual review state for unmatched songs
+  const [reviewRaw, setReviewRaw] = useState<ImportedRawTrack | null>(null);
+  const [reviewCandidates, setReviewCandidates] = useState<Track[]>([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [resolvedIds, setResolvedIds] = useState<Record<string, boolean>>({});
 
   const abortRef = useRef<AbortController | null>(null);
   const detectedSource = useMemo(() => tryDetectImportSource(url), [url]);
@@ -65,6 +78,9 @@ export function ImportPlaylistModal({
     setError(null);
     setResult(null);
     setUrl("");
+    setReviewRaw(null);
+    setReviewCandidates([]);
+    setResolvedIds({});
     onClose();
   };
 
@@ -81,6 +97,8 @@ export function ImportPlaylistModal({
     if (!cleanUrl || running) return;
     setError(null);
     setResult(null);
+    setReviewRaw(null);
+    setResolvedIds({});
     setRunning(true);
 
     const controller = new AbortController();
@@ -88,9 +106,11 @@ export function ImportPlaylistModal({
 
     try {
       const res = await importPlaylistFromUrl(cleanUrl, {
+        target,
         isPublic: makePublic,
         signal: controller.signal,
         createPlaylist,
+        likeTrack: toggleLike,
         onProgress: (p) => setProgress(p),
       });
       await refresh();
@@ -104,6 +124,50 @@ export function ImportPlaylistModal({
     } finally {
       setRunning(false);
       abortRef.current = null;
+    }
+  };
+
+  const openManualReview = async (raw: ImportedRawTrack) => {
+    setReviewRaw(raw);
+    setReviewCandidates([]);
+    setReviewLoading(true);
+    try {
+      const q = `${raw.title} ${raw.artists[0] || ""}`.trim();
+      const found = await searchMusic(q, "track");
+      const tracks: Track[] = [];
+      for (const item of found) {
+        if (item.type === "track") tracks.push(item);
+      }
+      setReviewCandidates(tracks.slice(0, 6));
+    } catch {
+      setReviewCandidates([]);
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const pickReviewCandidate = async (candidate: Track) => {
+    if (!reviewRaw || !result) return;
+    try {
+      if (result.target === "likes") {
+        await toggleLike(candidate);
+      } else if (result.playlist) {
+        await addTrackToPlaylist(result.playlist.id, candidate);
+      }
+      const key = `${reviewRaw.sourceId || reviewRaw.title}`;
+      setResolvedIds((prev) => ({ ...prev, [key]: true }));
+      setResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              importedCount: prev.importedCount + 1,
+            }
+          : prev,
+      );
+      setReviewRaw(null);
+      setReviewCandidates([]);
+    } catch {
+      Alert.alert("Error", "No se pudo agregar la canción seleccionada.");
     }
   };
 
@@ -137,7 +201,7 @@ export function ImportPlaylistModal({
         >
           <View style={styles.headerRow}>
             <Text style={[styles.title, { color: c.textPrimary }]}>
-              Importar playlist
+              {target === "likes" ? "Importar a Me Gusta" : "Importar playlist"}
             </Text>
             <Pressable
               onPress={running ? handleCancel : resetAndClose}
@@ -149,181 +213,291 @@ export function ImportPlaylistModal({
             </Pressable>
           </View>
 
-          <Text style={[styles.subtitle, { color: c.textSecondary }]}>
-            Pega el enlace público de una playlist o álbum para traer tus canciones a tu cuenta.
-          </Text>
+          <ScrollView style={{ maxHeight: 440 }} contentContainerStyle={{ gap: 11 }} keyboardShouldPersistTaps="handled">
+            <Text style={[styles.subtitle, { color: c.textSecondary }]}>
+              Pega el enlace público de una playlist o álbum para traer tus canciones a tu cuenta.
+            </Text>
 
-          <View style={styles.badges}>
-            {SUPPORTED_BADGES.map((name) => (
-              <View
-                key={name}
-                style={[
-                  styles.badge,
-                  {
-                    backgroundColor: c.bgElevated,
-                    borderColor: c.borderPrimary,
-                  },
-                ]}
-              >
-                <Text style={[styles.badgeText, { color: c.textSecondary }]}>
-                  {name}
-                </Text>
-              </View>
-            ))}
-          </View>
-
-          {!result ? (
-            <>
-              <View
-                style={[
-                  styles.inputRow,
-                  {
-                    backgroundColor: c.bgElevated,
-                    borderColor: detectedSource ? c.accentPrimary : c.borderPrimary,
-                  },
-                ]}
-              >
-                <Ionicons name="link-outline" size={18} color={c.textTertiary} />
-                <TextInput
-                  style={[styles.input, { color: c.textPrimary }]}
-                  placeholder="https://open.spotify.com/playlist/..."
-                  placeholderTextColor={c.textTertiary}
-                  value={url}
-                  onChangeText={(text) => {
-                    setUrl(text);
-                    if (error) setError(null);
-                  }}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!running}
-                  keyboardType="url"
-                />
-                {url && !running ? (
-                  <Pressable onPress={() => setUrl("")} hitSlop={8}>
-                    <Ionicons name="close-circle" size={18} color={c.textTertiary} />
-                  </Pressable>
-                ) : null}
-              </View>
-
-              {detectedSource ? (
-                <View style={styles.detectedRow}>
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={15}
-                    color={c.accentPrimary}
-                  />
-                  <Text style={[styles.detectedText, { color: c.accentPrimary }]}>
-                    Fuente detectada: {IMPORT_SOURCE_LABELS[detectedSource]}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.switchTitle, { color: c.textPrimary }]}>
-                    Hacer pública para compartir
-                  </Text>
-                  <Text style={[styles.switchSub, { color: c.textTertiary }]}>
-                    Puedes cambiarlo después desde la playlist.
-                  </Text>
-                </View>
-                <Switch
-                  value={makePublic}
-                  onValueChange={setMakePublic}
-                  disabled={running}
-                  trackColor={{ false: c.borderSecondary, true: c.accentPrimary }}
-                  thumbColor="#ffffff"
-                />
-              </View>
-            </>
-          ) : null}
-
-          {running && progress ? (
-            <View
-              style={[
-                styles.progressBox,
-                { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
-              ]}
-            >
-              <View style={styles.progressTop}>
-                <ActivityIndicator size="small" color={c.accentPrimary} />
-                <Text
-                  style={[styles.progressLabel, { color: c.textPrimary }]}
-                  numberOfLines={1}
+            <View style={styles.badges}>
+              {SUPPORTED_BADGES.map((name) => (
+                <View
+                  key={name}
+                  style={[
+                    styles.badge,
+                    { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
+                  ]}
                 >
-                  {progress.phase === "fetching"
-                    ? `Leyendo playlist de ${IMPORT_SOURCE_LABELS[progress.source]}…`
-                    : progress.phase === "matching"
-                      ? `Buscando canciones ${progress.current} / ${progress.total}`
-                      : "Guardando en Supabase…"}
-                </Text>
-              </View>
-              <View
-                style={[styles.progressTrack, { backgroundColor: c.borderPrimary }]}
-              >
+                  <Text style={[styles.badgeText, { color: c.textSecondary }]}>
+                    {name}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {!result ? (
+              <>
+                {/* Target selector: New playlist vs Likes */}
                 <View
                   style={[
-                    styles.progressFill,
+                    styles.targetRow,
+                    { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
+                  ]}
+                >
+                  <Pressable
+                    style={[
+                      styles.targetBtn,
+                      target === "playlist" && { backgroundColor: c.accentPrimary },
+                    ]}
+                    disabled={running}
+                    onPress={() => setTarget("playlist")}
+                  >
+                    <Text
+                      style={[
+                        styles.targetText,
+                        { color: target === "playlist" ? c.btnPrimaryText : c.textSecondary },
+                      ]}
+                    >
+                      Nueva playlist
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      styles.targetBtn,
+                      target === "likes" && { backgroundColor: c.accentPrimary },
+                    ]}
+                    disabled={running}
+                    onPress={() => setTarget("likes")}
+                  >
+                    <Text
+                      style={[
+                        styles.targetText,
+                        { color: target === "likes" ? c.btnPrimaryText : c.textSecondary },
+                      ]}
+                    >
+                      Tus Me Gusta
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View
+                  style={[
+                    styles.inputRow,
                     {
-                      backgroundColor: c.accentPrimary,
-                      width: `${Math.max(progress.phase === "fetching" ? 12 : 4, Math.round(ratio * 100))}%`,
+                      backgroundColor: c.bgElevated,
+                      borderColor: detectedSource ? c.accentPrimary : c.borderPrimary,
                     },
                   ]}
-                />
-              </View>
-              {progress.currentTrackLabel ? (
-                <Text
-                  style={[styles.progressTrackName, { color: c.textTertiary }]}
-                  numberOfLines={1}
                 >
-                  {progress.currentTrackLabel}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
+                  <Ionicons name="link-outline" size={18} color={c.textTertiary} />
+                  <TextInput
+                    style={[styles.input, { color: c.textPrimary }]}
+                    placeholder="https://open.spotify.com/playlist/..."
+                    placeholderTextColor={c.textTertiary}
+                    value={url}
+                    onChangeText={(text) => {
+                      setUrl(text);
+                      if (error) setError(null);
+                    }}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    editable={!running}
+                    keyboardType="url"
+                  />
+                  {url && !running ? (
+                    <Pressable onPress={() => setUrl("")} hitSlop={8}>
+                      <Ionicons name="close-circle" size={18} color={c.textTertiary} />
+                    </Pressable>
+                  ) : null}
+                </View>
 
-          {error ? (
-            <View
-              style={[
-                styles.errorBox,
-                { borderColor: "rgba(255,95,109,0.45)", backgroundColor: "rgba(255,95,109,0.1)" },
-              ]}
-            >
-              <Ionicons name="alert-circle-outline" size={16} color="#ff5f6d" />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+                {detectedSource ? (
+                  <View style={styles.detectedRow}>
+                    <Ionicons name="checkmark-circle" size={15} color={c.accentPrimary} />
+                    <Text style={[styles.detectedText, { color: c.accentPrimary }]}>
+                      Fuente detectada: {IMPORT_SOURCE_LABELS[detectedSource]}
+                    </Text>
+                  </View>
+                ) : null}
 
-          {result ? (
-            <View
-              style={[
-                styles.resultBox,
-                { backgroundColor: c.bgElevated, borderColor: c.borderAccentSoft },
-              ]}
-            >
-              <View style={styles.resultHeader}>
-                <Ionicons name="checkmark-circle" size={22} color={c.accentPrimary} />
-                <Text style={[styles.resultTitle, { color: c.textPrimary }]}>
-                  ¡Playlist importada!
-                </Text>
+                {target === "playlist" ? (
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.switchTitle, { color: c.textPrimary }]}>
+                        Hacer pública para compartir
+                      </Text>
+                      <Text style={[styles.switchSub, { color: c.textTertiary }]}>
+                        Puedes cambiarlo después desde la playlist.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={makePublic}
+                      onValueChange={setMakePublic}
+                      disabled={running}
+                      trackColor={{ false: c.borderSecondary, true: c.accentPrimary }}
+                      thumbColor="#ffffff"
+                    />
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+
+            {running && progress ? (
+              <View
+                style={[
+                  styles.progressBox,
+                  { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
+                ]}
+              >
+                <View style={styles.progressTop}>
+                  <ActivityIndicator size="small" color={c.accentPrimary} />
+                  <Text style={[styles.progressLabel, { color: c.textPrimary }]} numberOfLines={1}>
+                    {progress.phase === "fetching"
+                      ? `Leyendo de ${IMPORT_SOURCE_LABELS[progress.source]}…`
+                      : progress.phase === "matching"
+                        ? `Buscando canciones ${progress.current} / ${progress.total}`
+                        : "Guardando en Supabase…"}
+                  </Text>
+                </View>
+                <View style={[styles.progressTrack, { backgroundColor: c.borderPrimary }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: c.accentPrimary,
+                        width: `${Math.max(progress.phase === "fetching" ? 12 : 4, Math.round(ratio * 100))}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                {progress.currentTrackLabel ? (
+                  <Text style={[styles.progressTrackName, { color: c.textTertiary }]} numberOfLines={1}>
+                    {progress.currentTrackLabel}
+                  </Text>
+                ) : null}
               </View>
-              <Text style={[styles.resultBody, { color: c.textSecondary }]}>
-                «{result.playlist.title}» — {result.importedCount} de{" "}
-                {result.totalSourceTracks} canciones guardadas.
-              </Text>
-              {result.notFoundCount > 0 ? (
-                <Text style={[styles.resultWarn, { color: c.textTertiary }]}>
-                  {result.notFoundCount} canción
-                  {result.notFoundCount === 1 ? "" : "es"} no se encontró en el catálogo.
+            ) : null}
+
+            {error ? (
+              <View
+                style={[
+                  styles.errorBox,
+                  { borderColor: "rgba(255,95,109,0.45)", backgroundColor: "rgba(255,95,109,0.1)" },
+                ]}
+              >
+                <Ionicons name="alert-circle-outline" size={16} color="#ff5f6d" />
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            {result ? (
+              <View
+                style={[
+                  styles.resultBox,
+                  { backgroundColor: c.bgElevated, borderColor: c.borderAccentSoft },
+                ]}
+              >
+                <View style={styles.resultHeader}>
+                  <Ionicons name="checkmark-circle" size={22} color={c.accentPrimary} />
+                  <Text style={[styles.resultTitle, { color: c.textPrimary }]}>
+                    {result.target === "likes" ? "¡Me Gusta importados!" : "¡Playlist importada!"}
+                  </Text>
+                </View>
+                <Text style={[styles.resultBody, { color: c.textSecondary }]}>
+                  {result.target === "likes"
+                    ? `${result.importedCount} de ${result.totalSourceTracks} canciones añadidas a Tus Me Gusta.`
+                    : `«${result.playlist?.title}» — ${result.importedCount} de ${result.totalSourceTracks} canciones guardadas.`}
                 </Text>
-              ) : null}
-              {result.warning ? (
-                <Text style={[styles.resultWarn, { color: c.textTertiary }]}>
-                  {result.warning}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
+                {result.warning ? (
+                  <Text style={[styles.resultWarn, { color: c.textTertiary }]}>
+                    {result.warning}
+                  </Text>
+                ) : null}
+
+                {/* Manual Review for unmatched tracks */}
+                {result.notFoundRawTracks.length > 0 ? (
+                  <View style={styles.reviewSection}>
+                    <Text style={[styles.reviewHeading, { color: c.textPrimary }]}>
+                      Revisión manual ({result.notFoundRawTracks.length} sin coincidencia)
+                    </Text>
+                    {result.notFoundRawTracks.slice(0, 12).map((raw) => {
+                      const key = `${raw.sourceId || raw.title}`;
+                      const done = resolvedIds[key];
+                      return (
+                        <Pressable
+                          key={key}
+                          disabled={done}
+                          onPress={() => void openManualReview(raw)}
+                          style={[
+                            styles.reviewRow,
+                            {
+                              backgroundColor: c.bgSurface,
+                              borderColor: done ? c.borderAccentSoft : c.borderPrimary,
+                              opacity: done ? 0.65 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.reviewTrackTitle, { color: c.textPrimary }]} numberOfLines={1}>
+                              {raw.title}
+                            </Text>
+                            <Text style={[styles.reviewTrackSub, { color: c.textTertiary }]} numberOfLines={1}>
+                              {raw.artists.join(", ")}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 11.5, fontWeight: "700", color: c.accentPrimary }}>
+                            {done ? "Añadida" : "Buscar"}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                {reviewRaw ? (
+                  <View
+                    style={[
+                      styles.candidateBox,
+                      { backgroundColor: c.bgSurface, borderColor: c.borderAccentSoft },
+                    ]}
+                  >
+                    <View style={styles.headerRow}>
+                      <Text style={[styles.reviewHeading, { color: c.accentPrimary, flex: 1 }]} numberOfLines={1}>
+                        Elige versión para "{reviewRaw.title}"
+                      </Text>
+                      <Pressable onPress={() => setReviewRaw(null)} hitSlop={8}>
+                        <Ionicons name="close" size={18} color={c.textSecondary} />
+                      </Pressable>
+                    </View>
+                    {reviewLoading ? (
+                      <ActivityIndicator color={c.accentPrimary} style={{ paddingVertical: 10 }} />
+                    ) : reviewCandidates.length === 0 ? (
+                      <Text style={[styles.reviewTrackSub, { color: c.textTertiary }]}>
+                        No hubo resultados automáticos.
+                      </Text>
+                    ) : (
+                      reviewCandidates.map((cand) => (
+                        <Pressable
+                          key={cand.id}
+                          onPress={() => void pickReviewCandidate(cand)}
+                          style={[styles.reviewRow, { borderColor: c.borderPrimary }]}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.reviewTrackTitle, { color: c.textPrimary }]} numberOfLines={1}>
+                              {cand.title}
+                            </Text>
+                            <Text style={[styles.reviewTrackSub, { color: c.textSecondary }]} numberOfLines={1}>
+                              {formatArtists(cand.artists)}
+                            </Text>
+                          </View>
+                          <Ionicons name="add-circle" size={20} color={c.accentPrimary} />
+                        </Pressable>
+                      ))
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </ScrollView>
 
           <View style={styles.actions}>
             {result ? (
@@ -333,18 +507,20 @@ export function ImportPlaylistModal({
                     Cerrar
                   </Text>
                 </Pressable>
-                <Pressable
-                  style={[styles.primaryBtn, { backgroundColor: c.accentPrimary }]}
-                  onPress={() => {
-                    const pl = result.playlist;
-                    resetAndClose();
-                    onImported(pl);
-                  }}
-                >
-                  <Text style={[styles.primaryText, { color: c.btnPrimaryText }]}>
-                    Abrir playlist
-                  </Text>
-                </Pressable>
+                {result.playlist ? (
+                  <Pressable
+                    style={[styles.primaryBtn, { backgroundColor: c.accentPrimary }]}
+                    onPress={() => {
+                      const pl = result.playlist!;
+                      resetAndClose();
+                      onImported(pl);
+                    }}
+                  >
+                    <Text style={[styles.primaryText, { color: c.btnPrimaryText }]}>
+                      Abrir playlist
+                    </Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : running ? (
               <Pressable style={styles.cancelBtn} onPress={handleCancel}>
@@ -387,14 +563,14 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.7)",
     alignItems: "center",
     justifyContent: "center",
-    padding: spacing.xl,
+    padding: spacing.lg,
   },
   card: {
     width: "100%",
     borderRadius: 22,
-    padding: spacing.xl,
+    padding: spacing.lg,
     borderWidth: 1,
-    gap: 12,
+    gap: 10,
   },
   headerRow: {
     flexDirection: "row",
@@ -402,12 +578,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   title: {
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: "800",
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   badges: {
     flexDirection: "row",
@@ -416,13 +592,29 @@ const styles = StyleSheet.create({
   },
   badge: {
     paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: radii.pill,
     borderWidth: 1,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: "700",
+  },
+  targetRow: {
+    flexDirection: "row",
+    padding: 3,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  targetBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    alignItems: "center",
+  },
+  targetText: {
+    fontSize: 12.5,
+    fontWeight: "800",
   },
   inputRow: {
     flexDirection: "row",
@@ -435,14 +627,13 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 14,
-    paddingVertical: 9,
+    fontSize: 13.5,
+    paddingVertical: 8,
   },
   detectedRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    marginTop: -4,
   },
   detectedText: {
     fontSize: 12,
@@ -452,7 +643,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginTop: 2,
   },
   switchTitle: {
     fontSize: 13.5,
@@ -507,7 +697,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radii.xl,
     padding: 12,
-    gap: 5,
+    gap: 8,
   },
   resultHeader: {
     flexDirection: "row",
@@ -526,11 +716,42 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
   },
+  reviewSection: {
+    gap: 6,
+    marginTop: 4,
+  },
+  reviewHeading: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  reviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  reviewTrackTitle: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  reviewTrackSub: {
+    fontSize: 11,
+  },
+  candidateBox: {
+    borderWidth: 1,
+    borderRadius: radii.xl,
+    padding: 10,
+    gap: 6,
+    marginTop: 4,
+  },
   actions: {
     flexDirection: "row",
     justifyContent: "flex-end",
     gap: 10,
-    marginTop: 4,
+    marginTop: 2,
   },
   cancelBtn: {
     paddingHorizontal: 14,

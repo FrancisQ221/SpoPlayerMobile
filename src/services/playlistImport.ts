@@ -37,12 +37,14 @@ export interface ImportProgress {
 }
 
 export interface ImportPlaylistResult {
-  playlist: UserPlaylist;
+  playlist: UserPlaylist | null;
+  target: "playlist" | "likes";
   source: ImportSource;
   totalSourceTracks: number;
   importedCount: number;
   notFoundCount: number;
   notFoundTitles: string[];
+  notFoundRawTracks: ImportedRawTrack[];
   warning?: string;
 }
 
@@ -633,6 +635,7 @@ async function matchTrackInCatalog(
 export async function importPlaylistFromUrl(
   rawUrl: string,
   options: {
+    target?: "playlist" | "likes";
     isPublic?: boolean;
     signal?: AbortSignal;
     onProgress?: (progress: ImportProgress) => void;
@@ -641,9 +644,10 @@ export async function importPlaylistFromUrl(
       description?: string,
       isPublic?: boolean,
     ) => Promise<UserPlaylist>;
+    likeTrack?: (track: Track) => Promise<void>;
   },
 ): Promise<ImportPlaylistResult> {
-  const { isPublic = false, signal, onProgress, createPlaylist } = options;
+  const { target = "playlist", isPublic = false, signal, onProgress, createPlaylist, likeTrack } = options;
   const source = detectImportSource(rawUrl);
 
   onProgress?.({
@@ -678,6 +682,7 @@ export async function importPlaylistFromUrl(
 
   let matchedTracks: Track[] = [];
   const notFoundTitles: string[] = [];
+  const notFoundRawTracks: ImportedRawTrack[] = [];
   let totalSourceTracks = 0;
 
   if (fetched.directTracks) {
@@ -722,7 +727,10 @@ export async function importPlaylistFromUrl(
     for (let i = 0; i < totalSourceTracks; i += 1) {
       const track = resolved[i];
       if (track) matchedTracks.push(track);
-      else notFoundTitles.push(fetched.rawTracks[i].title);
+      else {
+        notFoundTitles.push(fetched.rawTracks[i].title);
+        notFoundRawTracks.push(fetched.rawTracks[i]);
+      }
     }
   }
 
@@ -742,12 +750,20 @@ export async function importPlaylistFromUrl(
     notFound: notFoundTitles.length,
   });
 
-  const playlist = await createPlaylist(
-    fetched.title,
-    fetched.description || `Importada de ${IMPORT_SOURCE_LABELS[source]}`,
-    isPublic,
-  );
-  await supabaseBackend.addTracksBatchToPlaylist(playlist.id, matchedTracks);
+  let playlist: UserPlaylist | null = null;
+  if (target === "likes" && likeTrack) {
+    for (const track of matchedTracks) {
+      checkAbort(signal);
+      await likeTrack(track).catch(() => {});
+    }
+  } else {
+    playlist = await createPlaylist(
+      fetched.title,
+      fetched.description || `Importada de ${IMPORT_SOURCE_LABELS[source]}`,
+      isPublic,
+    );
+    await supabaseBackend.addTracksBatchToPlaylist(playlist.id, matchedTracks);
+  }
 
   onProgress?.({
     phase: "done",
@@ -761,11 +777,13 @@ export async function importPlaylistFromUrl(
 
   return {
     playlist,
+    target,
     source,
     totalSourceTracks,
     importedCount: matchedTracks.length,
     notFoundCount: notFoundTitles.length,
     notFoundTitles,
+    notFoundRawTracks,
     warning: fetched.warning,
   };
 }

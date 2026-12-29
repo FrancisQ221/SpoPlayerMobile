@@ -8,10 +8,12 @@ import { getCachedJson, setJsonDebounced, STORAGE_KEYS } from "@/services/storag
 import { resolveThemeColors, type ThemeColors } from "@/theme";
 import type {
   AccentThemeId,
+  AppLanguage,
   AudioCodec,
   AudioQuality,
   CustomEqualizerPreset,
   DarkTonePreset,
+  DataSaverMode,
   DefaultPlaybackContext,
   EqualizerPresetKey,
   LyricsAlignPreset,
@@ -46,11 +48,14 @@ export const EQUALIZER_PRESETS: Record<
 
 export interface PersistedSettings {
   accentTheme: AccentThemeId;
+  language: AppLanguage;
   darkTone: DarkTonePreset;
   uiDensity: UiDensityPreset;
   lowPowerVisuals: boolean;
   showWallpaper: boolean;
   wallpaperOpacity: number;
+  dynamicPlayerTint: boolean;
+  crossfadeSeconds: number;
   widgetStyle: WidgetStylePreset;
   hapticsEnabled: boolean;
   homeShowShowcase: boolean;
@@ -64,6 +69,10 @@ export interface PersistedSettings {
 
   audioQuality: AudioQuality;
   preferredCodec: AudioCodec;
+  dataSaverMode: DataSaverMode;
+  wifiOnlyDownloads: boolean;
+  prefetchNextTrack: boolean;
+  compactArtwork: boolean;
   autoplaySimilar: boolean;
   defaultPlaybackContext: DefaultPlaybackContext;
   keepSpeedAcrossTracks: boolean;
@@ -91,11 +100,14 @@ export interface PersistedSettings {
 
 const DEFAULT_SETTINGS: PersistedSettings = {
   accentTheme: "spoplayer",
+  language: "es",
   darkTone: "standard",
   uiDensity: "comfortable",
   lowPowerVisuals: false,
   showWallpaper: true,
   wallpaperOpacity: 0.42,
+  dynamicPlayerTint: true,
+  crossfadeSeconds: 0,
   widgetStyle: "tinted",
   hapticsEnabled: true,
   homeShowShowcase: true,
@@ -109,6 +121,10 @@ const DEFAULT_SETTINGS: PersistedSettings = {
 
   audioQuality: "high",
   preferredCodec: "aac",
+  dataSaverMode: "cellular",
+  wifiOnlyDownloads: true,
+  prefetchNextTrack: true,
+  compactArtwork: true,
   autoplaySimilar: true,
   defaultPlaybackContext: "resume",
   keepSpeedAcrossTracks: true,
@@ -156,11 +172,14 @@ interface SettingsState extends PersistedSettings {
 function persistSettings(state: SettingsState): void {
   const data: PersistedSettings = {
     accentTheme: state.accentTheme,
+    language: state.language,
     darkTone: state.darkTone,
     uiDensity: state.uiDensity,
     lowPowerVisuals: state.lowPowerVisuals,
     showWallpaper: state.showWallpaper,
     wallpaperOpacity: state.wallpaperOpacity,
+    dynamicPlayerTint: state.dynamicPlayerTint,
+    crossfadeSeconds: state.crossfadeSeconds,
     widgetStyle: state.widgetStyle,
     hapticsEnabled: state.hapticsEnabled,
     homeShowShowcase: state.homeShowShowcase,
@@ -172,6 +191,10 @@ function persistSettings(state: SettingsState): void {
     trackOffsets: state.trackOffsets,
     audioQuality: state.audioQuality,
     preferredCodec: state.preferredCodec,
+    dataSaverMode: state.dataSaverMode,
+    wifiOnlyDownloads: state.wifiOnlyDownloads,
+    prefetchNextTrack: state.prefetchNextTrack,
+    compactArtwork: state.compactArtwork,
     autoplaySimilar: state.autoplaySimilar,
     defaultPlaybackContext: state.defaultPlaybackContext,
     keepSpeedAcrossTracks: state.keepSpeedAcrossTracks,

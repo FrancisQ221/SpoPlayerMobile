@@ -10,6 +10,11 @@ import {
 import { scrobbleTrack, updateNowPlaying } from "@/services/lastFm";
 import { fetchLyrics } from "@/services/lyrics";
 import {
+  getCachedNetworkSnapshot,
+  isDataSaverActive,
+  resolveEffectiveStreamPrefs,
+} from "@/services/network";
+import {
   getCachedJson,
   removeKeyDebounced,
   setJsonDebounced,
@@ -17,6 +22,8 @@ import {
 } from "@/services/storage";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useStatsStore } from "@/store/statsStore";
+import { useOfflineStore } from "@/store/offlineStore";
+import { isLocalTrackId, useLocalAudioStore } from "@/store/localAudioStore";
 import {
   compactTrackSnapshot,
   formatArtists,
@@ -54,6 +61,8 @@ interface PlayerState {
   streamExpiresAtMs: number | null;
   activeStreamCodec: "aac" | "opus" | null;
   activeStreamBitrate: number | null;
+  isOfflinePlayback: boolean;
+  isDataSaverStream: boolean;
 
   isPlaying: boolean;
   isLoading: boolean;
@@ -125,6 +134,7 @@ let statsRecordedSessionId = -1;
 let scrobbledSessionId = -1;
 let sleepTimerInterval: ReturnType<typeof setInterval> | null = null;
 let sleepBaseVolume: number | null = null;
+let crossfadeTriggeredSessionId = -1;
 let lastPersistedPosBucket = -1;
 
 function hapticLight(): void {
@@ -193,11 +203,19 @@ function pickNextTrackIndex(state: PlayerState): number {
 }
 
 function prefetchNextIfAvailable(state: PlayerState): void {
+  const settings = useSettingsStore.getState();
+  if (!settings.prefetchNextTrack) return;
+  if (isDataSaverActive(settings.dataSaverMode, getCachedNetworkSnapshot())) return;
   const nextIdx = pickNextTrackIndex(state);
   const nextTrack = nextIdx >= 0 ? state.queue[nextIdx] : undefined;
   if (!nextTrack || nextTrack.id === state.currentTrack?.id) return;
-  const { audioQuality, preferredCodec } = useSettingsStore.getState();
-  prefetchAudioStream(nextTrack.id, { quality: audioQuality, preferredCodec });
+  if (isLocalTrackId(nextTrack.id) || useOfflineStore.getState().isDownloaded(nextTrack.id)) {
+    return;
+  }
+  prefetchAudioStream(nextTrack.id, {
+    quality: settings.audioQuality,
+    preferredCodec: settings.preferredCodec,
+  });
 }
 
 function stopSleepInterval(): void {
@@ -282,6 +300,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     const effectivePos = pendingResumeSeekMs !== null ? state.positionMs : snap.positionMs;
     const effectiveDur = snap.durationMs > 0 ? snap.durationMs : state.durationMs;
+    const settings = useSettingsStore.getState();
+
+    // Smooth crossfade fade-out approaching end of track (when enabled)
+    if (
+      snap.isPlaying &&
+      settings.crossfadeSeconds > 0 &&
+      effectiveDur > 15_000 &&
+      !state.sleepTimerEnd &&
+      state.repeat !== "one"
+    ) {
+      const fadeMs = settings.crossfadeSeconds * 1000;
+      const remaining = effectiveDur - effectivePos;
+      if (remaining > 0 && remaining <= fadeMs) {
+        const factor = Math.max(0.08, remaining / fadeMs);
+        audioEngine.setVolume(settings.volume * factor);
+        if (remaining <= 650 && crossfadeTriggeredSessionId !== trackPlaySessionId) {
+          crossfadeTriggeredSessionId = trackPlaySessionId;
+          void get().next(true);
+          return;
+        }
+      }
+    }
 
     // Record local stats once per play after 30s or 45% of track
     if (
@@ -296,7 +336,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
 
     // Last.fm scrobbling at configured threshold
-    const settings = useSettingsStore.getState();
     if (
       snap.isPlaying &&
       settings.lastFmEnabled &&
@@ -411,6 +450,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     streamExpiresAtMs: null,
     activeStreamCodec: null,
     activeStreamBitrate: null,
+    isOfflinePlayback: false,
+    isDataSaverStream: false,
 
     isPlaying: false,
     isLoading: false,
@@ -537,9 +578,94 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       try {
         const latestSettings = useSettingsStore.getState();
+
+        // 0. Local device audio file playback
+        if (isLocalTrackId(track.id)) {
+          const localItem = useLocalAudioStore
+            .getState()
+            .tracks.find((lt) => lt.id === track.id);
+          if (!localItem?.uri) {
+            throw new Error("El archivo de audio local ya no está disponible.");
+          }
+          await audioEngine.loadAndPlay(localItem.uri, buildMetadata(track), {
+            startPositionMs: resumeFromMs,
+            volume: latestSettings.volume,
+            muted: latestSettings.muted,
+            playbackRate: latestSettings.playbackRate,
+            shouldCorrectPitch: latestSettings.isPitchLinked,
+          });
+          if (ctrl.signal.aborted) return;
+
+          set({
+            isLoading: false,
+            isPlaying: true,
+            isOfflinePlayback: true,
+            isDataSaverStream: false,
+            streamExpiresAtMs: null,
+            activeStreamCodec: "aac",
+            activeStreamBitrate: 0,
+            error: null,
+          });
+          return;
+        }
+
+        const offlineStore = useOfflineStore.getState();
+        const localOfflineUri = !options?.skipCache
+          ? offlineStore.getLocalUri(track.id)
+          : null;
+
+        const targetStartVol =
+          latestSettings.crossfadeSeconds > 0 && resumeFromMs === 0
+            ? latestSettings.volume * 0.25
+            : latestSettings.volume;
+        const fadeInAfterStart = () => {
+          if (latestSettings.crossfadeSeconds <= 0 || resumeFromMs > 0) return;
+          const baseVol = useSettingsStore.getState().volume;
+          let step = 1;
+          const steps = 4;
+          const id = setInterval(() => {
+            step += 1;
+            const cur = useSettingsStore.getState().volume;
+            if (Math.abs(cur - baseVol) > 0.01) {
+              clearInterval(id);
+              return;
+            }
+            audioEngine.setVolume(Math.min(baseVol, baseVol * (0.25 + (0.75 * step) / steps)));
+            if (step >= steps) clearInterval(id);
+          }, 180);
+        };
+
+        if (localOfflineUri) {
+          const entry = offlineStore.entries[track.id];
+          await audioEngine.loadAndPlay(localOfflineUri, buildMetadata(track), {
+            startPositionMs: resumeFromMs,
+            volume: targetStartVol,
+            muted: latestSettings.muted,
+            playbackRate: latestSettings.playbackRate,
+            shouldCorrectPitch: latestSettings.isPitchLinked,
+          });
+          if (ctrl.signal.aborted) return;
+          fadeInAfterStart();
+
+          set({
+            isLoading: false,
+            isPlaying: true,
+            isOfflinePlayback: true,
+            isDataSaverStream: false,
+            streamExpiresAtMs: null,
+            activeStreamCodec: entry?.codec ?? "aac",
+            activeStreamBitrate: entry?.bitrate ?? 128,
+            error: null,
+          });
+          return;
+        }
+
+        const effectivePrefs = await resolveEffectiveStreamPrefs();
+        if (ctrl.signal.aborted) return;
+
         const stream = await resolveAudioStream(track.id, {
-          quality: latestSettings.audioQuality,
-          preferredCodec: latestSettings.preferredCodec,
+          quality: effectivePrefs.quality,
+          preferredCodec: effectivePrefs.preferredCodec,
           skipCache: options?.skipCache,
           signal: ctrl.signal,
         });
@@ -547,16 +673,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         await audioEngine.loadAndPlay(stream.url, buildMetadata(track), {
           startPositionMs: resumeFromMs,
-          volume: latestSettings.volume,
+          volume: targetStartVol,
           muted: latestSettings.muted,
           playbackRate: latestSettings.playbackRate,
           shouldCorrectPitch: latestSettings.isPitchLinked,
         });
         if (ctrl.signal.aborted) return;
+        fadeInAfterStart();
 
         set({
           isLoading: false,
           isPlaying: true,
+          isOfflinePlayback: false,
+          isDataSaverStream: effectivePrefs.dataSaverActive,
           streamExpiresAtMs: parseExpiryMs(stream.expiresAt),
           activeStreamCodec: stream.codec,
           activeStreamBitrate: stream.bitrate,
@@ -605,6 +734,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         isPlaying,
         currentTrack,
         isLoading,
+        isOfflinePlayback,
         streamExpiresAtMs,
         positionMs,
         queue,
@@ -621,9 +751,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       const needsResolve =
-        streamExpiresAtMs === null ||
-        Date.now() >= streamExpiresAtMs - STREAM_EXPIRY_MARGIN_MS ||
-        Boolean(error);
+        !isOfflinePlayback &&
+        (streamExpiresAtMs === null ||
+          Date.now() >= streamExpiresAtMs - STREAM_EXPIRY_MARGIN_MS ||
+          Boolean(error));
 
       if (needsResolve) {
         void get().playTrack(currentTrack, queue, currentIndex, {

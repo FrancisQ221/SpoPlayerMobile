@@ -8,6 +8,7 @@ import { useLibraryStore } from "@/store/libraryStore";
 import { useThemeColors } from "@/store/settingsStore";
 import { subscribeAuthDeepLinks } from "@/services/authDeepLink";
 import { initWidgetBridge } from "@/services/widgetBridge";
+import { getNetworkSnapshot } from "@/services/network";
 import { flushPendingNavigation, navigationRef } from "@/navigation/navigationRef";
 import { LoginScreen } from "@/screens/LoginScreen";
 import { RootNavigator } from "@/navigation/RootNavigator";
@@ -48,9 +49,13 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
+    void getNetworkSnapshot(true);
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active" && useAuthStore.getState().user) {
-        void useLibraryStore.getState().refresh();
+      if (state === "active") {
+        void getNetworkSnapshot(true);
+        if (useAuthStore.getState().user) {
+          void useLibraryStore.getState().refresh(false);
+        }
       }
     });
     return () => sub.remove();

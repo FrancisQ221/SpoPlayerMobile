@@ -138,9 +138,34 @@ export interface ArtistDetails {
   singles?: ArtistRelease[];
 }
 
+export interface LyricWord {
+  timeMs: number;
+  text: string;
+}
+
 export interface LyricLine {
   timeMs: number;
   text: string;
+  words?: LyricWord[];
+}
+
+export interface SavedCatalogItem {
+  id: string;
+  kind: "album" | "catalog";
+  title: string;
+  subtitle?: string;
+  coverUrl?: string;
+  savedAt: number;
+}
+
+export interface LocalAudioTrack {
+  id: string;
+  title: string;
+  artist: string;
+  uri: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  addedAt: number;
 }
 
 export interface LyricsCandidate {
@@ -173,6 +198,7 @@ export interface ResolvedAudioStream {
 
 export type AudioQuality = "low" | "standard" | "high";
 export type AudioCodec = "aac" | "opus";
+export type DataSaverMode = "off" | "cellular" | "always";
 export type RepeatMode = "off" | "all" | "one";
 export type DefaultPlaybackContext = "resume" | "empty";
 export type LyricsViewMode = "standard" | "cinematic";
@@ -181,6 +207,7 @@ export type LyricsAlignPreset = "left" | "center";
 export type DarkTonePreset = "standard" | "oled" | "slate";
 export type UiDensityPreset = "comfortable" | "compact";
 export type WidgetStylePreset = "tinted" | "glass" | "oled";
+export type AppLanguage = "es" | "en" | "pt";
 export type AccentThemeId =
   | "spoplayer"
   | "nocturne-vinyl"

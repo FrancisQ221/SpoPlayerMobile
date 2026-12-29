@@ -15,10 +15,11 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { getListBottomPadding, radii, spacing } from "@/theme";
 import { getAlbumDetails, getCatalogPlaylistDetails } from "@/services/innertube";
 import { supabaseBackend } from "@/services/supabaseBackend";
@@ -26,6 +27,8 @@ import { useAuthStore } from "@/store/authStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useThemeColors } from "@/store/settingsStore";
+import { useOfflineStore } from "@/store/offlineStore";
+import { useLocalAudioStore } from "@/store/localAudioStore";
 import { TrackRow } from "@/components/TrackRow";
 import { EmptyState } from "@/components/EmptyState";
 import { ThemeBackground } from "@/components/ThemeBackground";
@@ -42,9 +45,20 @@ export function PlaylistScreen() {
   const user = useAuthStore((s) => s.user);
   const likes = useLibraryStore((s) => s.likes);
   const likedIds = useLibraryStore((s) => s.likedIds);
+  const offlineEntries = useOfflineStore((s) => s.entries);
+  const offlineBatch = useOfflineStore((s) => s.batchProgress);
+  const downloadTracks = useOfflineStore((s) => s.downloadTracks);
+  const removeOfflineTracks = useOfflineStore((s) => s.removeTracks);
+  const offlineTotalBytes = useOfflineStore((s) => s.totalBytes);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const updatePlaylist = useLibraryStore((s) => s.updatePlaylist);
   const removeTrackFromPlaylist = useLibraryStore((s) => s.removeTrackFromPlaylist);
+  const reorderPlaylistTracks = useLibraryStore((s) => s.reorderPlaylistTracks);
+  const isCatalogSaved = useLibraryStore((s) => s.isCatalogSaved);
+  const toggleSaveCatalog = useLibraryStore((s) => s.toggleSaveCatalog);
+  const localTracksRaw = useLocalAudioStore((s) => s.tracks);
+  const pickLocalFiles = useLocalAudioStore((s) => s.pickAudioFiles);
+  const removeLocalTrack = useLocalAudioStore((s) => s.removeTrack);
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -83,9 +97,15 @@ export function PlaylistScreen() {
   const [editVisible, setEditVisible] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editCoverUrl, setEditCoverUrl] = useState("");
 
   useEffect(() => {
-    if (params.kind === "likes" || !params.id) {
+    if (
+      params.kind === "likes" ||
+      params.kind === "offline" ||
+      params.kind === "local" ||
+      !params.id
+    ) {
       return;
     }
 
@@ -164,27 +184,117 @@ export function PlaylistScreen() {
   }, [loadKey, params.kind, params.id, params.title]);
 
   const isLikes = params.kind === "likes";
-  const hasInvalidId = !isLikes && !params.id;
+  const isOfflineView = params.kind === "offline";
+  const isLocalView = params.kind === "local";
+  const isVirtual = isLikes || isOfflineView || isLocalView;
+  const offlineList = useMemo(
+    () =>
+      Object.values(offlineEntries)
+        .sort((a, b) => b.downloadedAt - a.downloadedAt)
+        .map((e) => e.track),
+    [offlineEntries],
+  );
+  const localPlayableList = useMemo<Track[]>(
+    () =>
+      localTracksRaw.map((lt) => ({
+        id: lt.id,
+        title: lt.title,
+        artists: [{ id: "local", name: lt.artist }],
+        durationMs: 0,
+      })),
+    [localTracksRaw],
+  );
+  const hasInvalidId = !isVirtual && !params.id;
   const title = isLikes
     ? "Tus Me Gusta"
-    : loaded.key === loadKey
-      ? loaded.title
-      : params.title || "Playlist";
+    : isOfflineView
+      ? "Caché Offline"
+      : isLocalView
+        ? "Música local"
+        : loaded.key === loadKey
+          ? loaded.title
+          : params.title || "Playlist";
   const subtitle = isLikes
     ? `${likes.length} canciones guardadas`
-    : loaded.key === loadKey
-      ? loaded.subtitle
-      : "";
-  const coverUrl = isLikes ? null : loaded.key === loadKey ? loaded.coverUrl : null;
-  const tracks = isLikes ? likes : loaded.key === loadKey ? loaded.tracks : [];
+    : isOfflineView
+      ? `${offlineList.length} canciones · ${(offlineTotalBytes / (1024 * 1024)).toFixed(1)} MB en caché privado`
+      : isLocalView
+        ? `${localPlayableList.length} archivos de este dispositivo`
+        : loaded.key === loadKey
+          ? loaded.subtitle
+          : "";
+  const coverUrl = isVirtual ? null : loaded.key === loadKey ? loaded.coverUrl : null;
+  const tracks = isLikes
+    ? likes
+    : isOfflineView
+      ? offlineList
+      : isLocalView
+        ? localPlayableList
+        : loaded.key === loadKey
+          ? loaded.tracks
+          : [];
   const itemIdsByIndex =
-    !isLikes && loaded.key === loadKey ? loaded.itemIdsByIndex : [];
-  const loading = !isLikes && !hasInvalidId && loaded.key !== loadKey;
+    !isVirtual && loaded.key === loadKey ? loaded.itemIdsByIndex : [];
+  const loading = !isVirtual && !hasInvalidId && loaded.key !== loadKey;
   const error = hasInvalidId
     ? "ID inválido."
-    : !isLikes && loaded.key === loadKey
+    : !isVirtual && loaded.key === loadKey
       ? loaded.error
       : null;
+
+  const allTracksOffline =
+    tracks.length > 0 && tracks.every((t) => Boolean(offlineEntries[t.id]));
+
+  const handleDownloadAllOffline = () => {
+    if (tracks.length === 0 || offlineBatch) return;
+    if (allTracksOffline) {
+      Alert.alert(
+        "Quitar del caché offline",
+        `¿Eliminar las ${tracks.length} canciones de esta lista del caché privado?`,
+        [
+          { text: "Cancelar", style: "cancel" },
+          {
+            text: "Quitar",
+            style: "destructive",
+            onPress: () => removeOfflineTracks(tracks.map((t) => t.id)),
+          },
+        ],
+      );
+      return;
+    }
+    void (async () => {
+      const res = await downloadTracks(tracks, title);
+      if (res.blockedByWifiOnly) {
+        Alert.alert(
+          "Solo en Wi-Fi",
+          "El modo «Descargar solo en Wi-Fi» está activo para cuidar tus datos móviles. ¿Quieres descargar esta lista de todas formas?",
+          [
+            { text: "Cancelar", style: "cancel" },
+            {
+              text: "Usar datos",
+              onPress: () => {
+                void downloadTracks(tracks, title, { allowCellular: true }).then((r) => {
+                  if (r.failed > 0) {
+                    Alert.alert(
+                      "Descarga parcial",
+                      `Se guardaron ${r.saved} canciones en caché offline (${r.failed} fallaron).`,
+                    );
+                  }
+                });
+              },
+            },
+          ],
+        );
+        return;
+      }
+      if (res.failed > 0) {
+        Alert.alert(
+          "Descarga parcial",
+          `Se guardaron ${res.saved} canciones en caché offline (${res.failed} fallaron).`,
+        );
+      }
+    })();
+  };
 
   const handlePlayAll = (shuffle = false) => {
     if (tracks.length === 0) return;
@@ -321,9 +431,11 @@ export function PlaylistScreen() {
   const handleSaveEdit = async () => {
     if (!params.id || !editTitle.trim()) return;
     try {
+      const nextCover = editCoverUrl.trim() || null;
       await updatePlaylist(params.id, {
         title: editTitle.trim(),
         description: editDescription.trim() || null,
+        coverUrl: nextCover,
       });
       setLoaded((prev) =>
         prev.key !== loadKey
@@ -331,6 +443,7 @@ export function PlaylistScreen() {
           : {
               ...prev,
               title: editTitle.trim(),
+              coverUrl: nextCover ?? prev.coverUrl,
               subtitle:
                 editDescription.trim() || `${prev.tracks.length} canciones`,
             },
@@ -343,6 +456,58 @@ export function PlaylistScreen() {
       );
     }
   };
+
+  const handlePickPlaylistCover = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Permiso requerido", "Permite acceso a tus fotos para elegir la portada.");
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.45,
+        base64: true,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      if (asset.base64) {
+        setEditCoverUrl(`data:${asset.mimeType || "image/jpeg"};base64,${asset.base64}`);
+      } else if (asset.uri) {
+        setEditCoverUrl(asset.uri);
+      }
+    } catch {
+      Alert.alert("Error", "No se pudo cargar la portada.");
+    }
+  };
+
+  const handleMoveUserTrack = (index: number, delta: -1 | 1) => {
+    if (!params.id || loaded.key !== loadKey) return;
+    const target = index + delta;
+    if (target < 0 || target >= loaded.tracks.length) return;
+    const nextTracks = [...loaded.tracks];
+    const nextIds = [...loaded.itemIdsByIndex];
+    const [movedTrack] = nextTracks.splice(index, 1);
+    const [movedId] = nextIds.splice(index, 1);
+    nextTracks.splice(target, 0, movedTrack);
+    nextIds.splice(target, 0, movedId);
+    setLoaded((prev) =>
+      prev.key !== loadKey
+        ? prev
+        : { ...prev, tracks: nextTracks, itemIdsByIndex: nextIds },
+    );
+    void reorderPlaylistTracks(
+      params.id,
+      nextIds.map((id, position) => ({ id, position })),
+    );
+  };
+
+  const catalogSaved =
+    (params.kind === "album" || params.kind === "catalog") && params.id
+      ? isCatalogSaved(params.id, params.kind)
+      : false;
 
   const displayEntries = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
@@ -385,6 +550,32 @@ export function PlaylistScreen() {
             <Ionicons name="arrow-back" size={22} color={c.textPrimary} />
           </Pressable>
           <View style={styles.topBarRight}>
+            {(params.kind === "album" || params.kind === "catalog") &&
+            params.id &&
+            !loading &&
+            !error ? (
+              <Pressable
+                onPress={() =>
+                  toggleSaveCatalog({
+                    id: params.id!,
+                    kind: params.kind as "album" | "catalog",
+                    title,
+                    subtitle,
+                    coverUrl: coverUrl ?? undefined,
+                  })
+                }
+                hitSlop={10}
+                style={styles.backBtn}
+                accessibilityRole="button"
+                accessibilityLabel={catalogSaved ? "Quitar de Biblioteca" : "Guardar en Biblioteca"}
+              >
+                <Ionicons
+                  name={catalogSaved ? "bookmark" : "bookmark-outline"}
+                  size={20}
+                  color={catalogSaved ? c.accentPrimary : c.textPrimary}
+                />
+              </Pressable>
+            ) : null}
             {isOwner && !loading && !error ? (
               <Pressable
                 onPress={() => {
@@ -392,6 +583,7 @@ export function PlaylistScreen() {
                   setEditDescription(
                     loaded.subtitle.endsWith("canciones") ? "" : loaded.subtitle,
                   );
+                  setEditCoverUrl(coverUrl || "");
                   setEditVisible(true);
                 }}
                 hitSlop={10}
@@ -402,7 +594,7 @@ export function PlaylistScreen() {
                 <Ionicons name="create-outline" size={20} color={c.textPrimary} />
               </Pressable>
             ) : null}
-            {!isLikes && params.id && !loading && !error ? (
+            {!isVirtual && params.id && !loading && !error ? (
               <Pressable
                 onPress={handleSharePress}
                 hitSlop={10}
@@ -432,7 +624,7 @@ export function PlaylistScreen() {
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={styles.header}>
-                {params.kind === "likes" ? (
+                {params.kind === "likes" || params.kind === "offline" || params.kind === "local" ? (
                   <LinearGradient
                     colors={[c.accentPrimary, c.gradientTop]}
                     start={{ x: 0, y: 0 }}
@@ -443,7 +635,13 @@ export function PlaylistScreen() {
                     ]}
                   >
                     <Ionicons
-                      name="heart"
+                      name={
+                        params.kind === "offline"
+                          ? "cloud-done"
+                          : params.kind === "local"
+                            ? "folder-open"
+                            : "heart"
+                      }
                       size={Math.round(coverSize * 0.34)}
                       color={c.btnPrimaryText}
                     />
@@ -563,6 +761,68 @@ export function PlaylistScreen() {
                   </Pressable>
                 </View>
 
+                {isLocalView ? (
+                  <Pressable
+                    onPress={() => void pickLocalFiles()}
+                    style={({ pressed }) => [
+                      styles.visibilityPill,
+                      {
+                        backgroundColor: c.bgToolboxActive,
+                        borderColor: c.borderAccentSoft,
+                        opacity: pressed ? 0.8 : 1,
+                        marginTop: 6,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="add-circle-outline" size={16} color={c.accentPrimary} />
+                    <Text style={[styles.visibilityText, { color: c.accentPrimary }]}>
+                      Agregar archivos de audio del teléfono
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {tracks.length > 0 && !isOfflineView && !isLocalView ? (
+                  <Pressable
+                    onPress={handleDownloadAllOffline}
+                    disabled={Boolean(offlineBatch)}
+                    style={({ pressed }) => [
+                      styles.visibilityPill,
+                      {
+                        backgroundColor: allTracksOffline
+                          ? c.bgToolboxActive
+                          : c.bgElevated,
+                        borderColor: allTracksOffline
+                          ? c.borderAccentSoft
+                          : c.borderSecondary,
+                        opacity: pressed ? 0.8 : 1,
+                        marginTop: 6,
+                      },
+                    ]}
+                  >
+                    {offlineBatch ? (
+                      <ActivityIndicator size="small" color={c.accentPrimary} />
+                    ) : (
+                      <Ionicons
+                        name={allTracksOffline ? "cloud-done" : "cloud-download-outline"}
+                        size={15}
+                        color={allTracksOffline ? c.accentPrimary : c.textPrimary}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.visibilityText,
+                        { color: allTracksOffline ? c.accentPrimary : c.textPrimary },
+                      ]}
+                    >
+                      {offlineBatch
+                        ? `Guardando offline ${offlineBatch.completed}/${offlineBatch.total}…`
+                        : allTracksOffline
+                          ? "Disponible offline"
+                          : "Guardar lista offline (sin MP3)"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
                 {tracks.length > 0 ? (
                   <View style={styles.filterWrap}>
                     <View
@@ -635,32 +895,66 @@ export function PlaylistScreen() {
               />
             }
             renderItem={({ item: { track: item, originalIndex }, index }) => (
-              <TrackRow
-                track={item}
-                indexLabel={params.kind === "album" ? String(originalIndex + 1) : undefined}
-                isActive={currentTrack?.id === item.id}
-                isLiked={likedIds.has(item.id)}
-                onPress={() =>
-                  void playTrack(
-                    item,
-                    displayEntries.map((e) => e.track),
-                    index,
-                  )
-                }
-                onToggleLike={() =>
-                  void toggleLike(item).catch((e) =>
-                    Alert.alert("Inicia sesión", e instanceof Error ? e.message : "Error"),
-                  )
-                }
-                onMorePress={() =>
-                  params.kind === "user"
-                    ? openPlaylistModal(item, {
-                        removeLabel: "Quitar de esta playlist",
-                        onRemove: () => handleRemoveUserTrack(originalIndex),
-                      })
-                    : openPlaylistModal(item)
-                }
-              />
+              <View>
+                <TrackRow
+                  track={item}
+                  indexLabel={params.kind === "album" ? String(originalIndex + 1) : undefined}
+                  isActive={currentTrack?.id === item.id}
+                  isLiked={isLocalView ? undefined : likedIds.has(item.id)}
+                  onPress={() =>
+                    void playTrack(
+                      item,
+                      displayEntries.map((e) => e.track),
+                      index,
+                    )
+                  }
+                  onToggleLike={
+                    isLocalView
+                      ? undefined
+                      : () =>
+                          void toggleLike(item).catch((e) =>
+                            Alert.alert("Inicia sesión", e instanceof Error ? e.message : "Error"),
+                          )
+                  }
+                  onMorePress={() =>
+                    isLocalView
+                      ? Alert.alert(item.title, "¿Quitar este archivo de la lista local?", [
+                          { text: "Cancelar", style: "cancel" },
+                          {
+                            text: "Quitar",
+                            style: "destructive",
+                            onPress: () => removeLocalTrack(item.id),
+                          },
+                        ])
+                      : params.kind === "user"
+                        ? openPlaylistModal(item, {
+                            removeLabel: "Quitar de esta playlist",
+                            onRemove: () => handleRemoveUserTrack(originalIndex),
+                          })
+                        : openPlaylistModal(item)
+                  }
+                />
+                {isOwner && sortBy === "default" && !filterQuery && tracks.length > 1 ? (
+                  <View style={styles.reorderStrip}>
+                    <Pressable
+                      disabled={originalIndex === 0}
+                      onPress={() => handleMoveUserTrack(originalIndex, -1)}
+                      hitSlop={6}
+                      style={{ opacity: originalIndex === 0 ? 0.25 : 0.85, paddingHorizontal: 6 }}
+                    >
+                      <Ionicons name="arrow-up" size={14} color={c.textSecondary} />
+                    </Pressable>
+                    <Pressable
+                      disabled={originalIndex === tracks.length - 1}
+                      onPress={() => handleMoveUserTrack(originalIndex, 1)}
+                      hitSlop={6}
+                      style={{ opacity: originalIndex === tracks.length - 1 ? 0.25 : 0.85, paddingHorizontal: 6 }}
+                    >
+                      <Ionicons name="arrow-down" size={14} color={c.textSecondary} />
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
             )}
           />
         )}
@@ -716,6 +1010,51 @@ export function PlaylistScreen() {
                 placeholderTextColor={c.textTertiary}
                 value={editDescription}
                 onChangeText={setEditDescription}
+              />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                {editCoverUrl ? (
+                  <Image
+                    source={{ uri: editCoverUrl }}
+                    style={{ width: 48, height: 48, borderRadius: 10 }}
+                  />
+                ) : null}
+                <Pressable
+                  style={[
+                    styles.visibilityPill,
+                    {
+                      flex: 1,
+                      justifyContent: "center",
+                      backgroundColor: c.bgElevated,
+                      borderColor: c.borderSecondary,
+                    },
+                  ]}
+                  onPress={() => void handlePickPlaylistCover()}
+                >
+                  <Ionicons name="image-outline" size={16} color={c.accentPrimary} />
+                  <Text style={[styles.visibilityText, { color: c.textPrimary }]}>
+                    {editCoverUrl ? "Cambiar portada" : "Elegir portada"}
+                  </Text>
+                </Pressable>
+                {editCoverUrl ? (
+                  <Pressable onPress={() => setEditCoverUrl("")} hitSlop={8}>
+                    <Ionicons name="trash-outline" size={18} color={c.accentDanger} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: c.bgElevated,
+                    borderColor: c.borderPrimary,
+                    color: c.textPrimary,
+                  },
+                ]}
+                placeholder="O URL de portada (https://...)"
+                placeholderTextColor={c.textTertiary}
+                value={editCoverUrl.startsWith("data:") ? "" : editCoverUrl}
+                onChangeText={setEditCoverUrl}
+                autoCapitalize="none"
               />
               <View style={styles.modalActions}>
                 <Pressable
@@ -832,6 +1171,14 @@ const styles = StyleSheet.create({
   actionText: {
     fontSize: 14.5,
     fontWeight: "800",
+  },
+  reorderStrip: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    paddingRight: spacing.lg,
+    marginTop: -6,
+    marginBottom: 4,
+    gap: 6,
   },
   filterWrap: {
     width: "100%",

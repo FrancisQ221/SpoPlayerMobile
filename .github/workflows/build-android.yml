@@ -76,20 +76,29 @@ jobs:
           cd android
           ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures="$ARCHS" --console=plain
 
-      - name: Prepare APK filename
+      - name: Prepare APK filenames (per-ABI optimized)
         id: apk
         run: |
           VERSION=$(node -p "require('./app.json').expo.version")
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            APK_NAME="SpoPlayerMobile-${{ github.ref_name }}.apk"
+            PREFIX="SpoPlayerMobile-${{ github.ref_name }}"
           else
-            APK_NAME="SpoPlayerMobile-${VERSION}-preview.apk"
+            PREFIX="SpoPlayerMobile-${VERSION}-preview"
           fi
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/${APK_NAME}"
-          echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          APK_DIR="android/app/build/outputs/apk/release"
+          for abi in arm64-v8a armeabi-v7a; do
+            SRC="${APK_DIR}/app-${abi}-release.apk"
+            if [ -f "$SRC" ]; then
+              cp "$SRC" "out/${PREFIX}-${abi}.apk"
+            fi
+          done
+          if [ -z "$(ls -A out/*.apk 2>/dev/null)" ] && [ -f "${APK_DIR}/app-release.apk" ]; then
+            cp "${APK_DIR}/app-release.apk" "out/${PREFIX}.apk"
+          fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          ls -lh "out/${APK_NAME}"
+          echo "prefix=${PREFIX}" >> "$GITHUB_OUTPUT"
+          ls -lh out/*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -116,17 +125,15 @@ jobs:
             Compilación automática desde `main` (`${{ github.sha }}`).
 
             ### Cómo instalar en Android
-            1. Descarga **`${{ steps.apk.outputs.name }}`** abajo.
+            1. Descarga **`${{ steps.apk.outputs.prefix }}-arm64-v8a.apk`** (recomendado para casi todos los celulares modernos, **~45% más liviano**). Usa `armeabi-v7a` solo en teléfonos antiguos de 32 bits.
             2. Toca el archivo descargado para instalarlo (si Android lo pide, permite **«Instalar apps desconocidas»**).
             3. Inicia sesión con tu cuenta de SpoPlayer (o crea una nueva y confirma el correo electrónico).
 
-            ### Novedades clave
-            - Verificación obligatoria de correo con reenvío y enlace `spoplayer://auth/callback`.
-            - Sincronización en tiempo real de likes, playlists y perfil con SpoPlayer PC.
-            - Compartir playlists (toggle **Pública / Privada**, `share_code` y enlaces `spoplayer://playlist?id=...`).
-            - Importar playlists desde **Spotify**, **YouTube / YouTube Music**, **Deezer**, **Apple Music** y **SoundCloud**.
-            - 4 widgets nativos de Android (`4×1`, `4×2`, `2×2`, `4×3`) con **tinte dinámico extraído de la canción actual**.
-            - Temas con wallpapers verticales (`Initial D`, `Neo Tokyo`, `Nebula`, `Cosmos`, `Nocturne Vinyl`).
+            ### Optimizaciones incluidas
+            - APKs divididos por arquitectura (`arm64-v8a` / `armeabi-v7a`), R8 + `shrinkResources`, compresión de librerías nativas y wallpapers **WebP** (~51% más ligeros).
+            - **Ahorro de datos automático** en red móvil (baja bitrate a `low`/Opus, sin prefetch, miniaturas compactas) + descargas offline **solo en Wi-Fi**.
+            - Caché inteligente de API (búsquedas, artistas, álbumes, inicio y letras), caché offline privada (`.spocache` sin `.mp3`) y sin descargas duplicadas de carátulas.
+            - 4 widgets nativos de Android (`4×1`, `4×2`, `2×2`, `4×3`) con **tinte dinámico de la canción actual** y barra completa de acciones.
           prerelease: true
           make_latest: "false"
           files: out/*.apk

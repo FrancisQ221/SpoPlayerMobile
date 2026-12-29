@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii } from "@/theme";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { usePlayerStore } from "@/store/playerStore";

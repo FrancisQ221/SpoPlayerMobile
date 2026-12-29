@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from "
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   FlatList,
   Image,
   Modal,
@@ -14,8 +16,9 @@ import {
   View,
   type GestureResponderEvent,
 } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing } from "@/theme";
 import { usePlayerStore } from "@/store/playerStore";
 import { useLibraryStore } from "@/store/libraryStore";
@@ -24,6 +27,8 @@ import { ZenVisualizer } from "@/components/ZenVisualizer";
 import { PlayerExtrasSheet, type ExtrasTab } from "@/components/PlayerExtrasSheet";
 import { ThemeBackground } from "@/components/ThemeBackground";
 import { navigateToSharedEntity } from "@/navigation/navigationRef";
+import { useArtworkPalette } from "@/services/palette";
+import { getOptimalArtworkUrl, isDataSaverActive } from "@/services/network";
 import { formatArtists, formatDuration } from "@/types/models";
 
 type PlayerTab = "player" | "lyrics" | "zen" | "queue";
@@ -41,6 +46,8 @@ export function PlayerScreen() {
   const playbackContext = usePlayerStore((s) => s.playbackContext);
   const activeStreamCodec = usePlayerStore((s) => s.activeStreamCodec);
   const activeStreamBitrate = usePlayerStore((s) => s.activeStreamBitrate);
+  const isOfflinePlayback = usePlayerStore((s) => s.isOfflinePlayback);
+  const isDataSaverStream = usePlayerStore((s) => s.isDataSaverStream);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isLoading = usePlayerStore((s) => s.isLoading);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -79,6 +86,55 @@ export function PlayerScreen() {
   const lyricsSize = useSettingsStore((s) => s.lyricsSize);
   const lyricsAlign = useSettingsStore((s) => s.lyricsAlign);
   const lyricsBlurInactive = useSettingsStore((s) => s.lyricsBlurInactive);
+  const accentTheme = useSettingsStore((s) => s.accentTheme);
+  const dynamicPlayerTint = useSettingsStore((s) => s.dynamicPlayerTint);
+  const compactArtwork = useSettingsStore((s) => s.compactArtwork);
+  const dataSaverMode = useSettingsStore((s) => s.dataSaverMode);
+  const artworkPalette = useArtworkPalette(
+    currentTrack?.cover?.url,
+    dynamicPlayerTint,
+  );
+  const queueThumbUri = (url: string | undefined) =>
+    compactArtwork ? getOptimalArtworkUrl(url, 128, isDataSaverActive(dataSaverMode)) : url;
+  const activeAccent = artworkPalette?.accent ?? c.accentPrimary;
+  const isVinylMode = accentTheme === "nocturne-vinyl";
+
+  const vinylSpin = useRef(new Animated.Value(0)).current;
+  const tonearmAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(tonearmAnim, {
+      toValue: isPlaying ? 1 : 0,
+      duration: 380,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+
+    if (!isVinylMode || !isPlaying || !visible) {
+      vinylSpin.stopAnimation();
+      return;
+    }
+    vinylSpin.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(vinylSpin, {
+        toValue: 1,
+        duration: 14000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isVinylMode, isPlaying, visible, vinylSpin, tonearmAnim]);
+
+  const vinylRotate = vinylSpin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
+  const tonearmRotate = tonearmAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["-26deg", "2deg"],
+  });
 
   const [tab, setTab] = useState<PlayerTab>("player");
   const [extrasTab, setExtrasTab] = useState<ExtrasTab | null>(null);
@@ -155,7 +211,7 @@ export function PlayerScreen() {
     lyricsViewMode === "cinematic" ? baseLyricFont + 4 : baseLyricFont + 2;
 
   const streamLabel = activeStreamCodec
-    ? `${activeStreamCodec.toUpperCase()}${activeStreamBitrate ? ` · ${Math.round(activeStreamBitrate / 1000)} kbps` : ""}`
+    ? `${isOfflinePlayback ? "OFFLINE · " : isDataSaverStream ? "AHORRO · " : ""}${activeStreamCodec.toUpperCase()}${activeStreamBitrate ? ` · ${Math.round(activeStreamBitrate / 1000)} kbps` : ""}`
     : null;
 
   return (
@@ -166,6 +222,13 @@ export function PlayerScreen() {
       onRequestClose={close}
     >
       <ThemeBackground variant="player">
+        {artworkPalette ? (
+          <LinearGradient
+            pointerEvents="none"
+            colors={[`${artworkPalette.darkBg}CC`, "rgba(6,8,10,0.45)", "rgba(6,8,10,0.92)"]}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <SafeAreaView style={styles.flex} edges={["top", "bottom"]}>
           {/* Header */}
           <View style={styles.topBar}>
@@ -213,9 +276,91 @@ export function PlayerScreen() {
 
           {tab === "player" ? (
             <View style={styles.playerBody}>
-              {/* Artwork */}
+              {/* Artwork (with spinning Vinyl + Tonearm on Nocturne Vinyl theme) */}
               <View style={styles.artWrap}>
-                {currentTrack.cover?.url ? (
+                {isVinylMode ? (
+                  <View style={{ width: artSize, height: artSize, alignItems: "center", justifyContent: "center" }}>
+                    <Animated.View
+                      style={{
+                        width: artSize,
+                        height: artSize,
+                        borderRadius: artSize / 2,
+                        backgroundColor: "#0c0c0e",
+                        borderWidth: 2,
+                        borderColor: "rgba(255,255,255,0.12)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transform: [{ rotate: vinylRotate }],
+                        shadowColor: activeAccent,
+                        shadowOpacity: 0.35,
+                        shadowRadius: 24,
+                        elevation: 10,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: artSize * 0.84,
+                          height: artSize * 0.84,
+                          borderRadius: (artSize * 0.84) / 2,
+                          borderWidth: 1,
+                          borderColor: "rgba(255,255,255,0.06)",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {currentTrack.cover?.url ? (
+                          <Image
+                            source={{ uri: currentTrack.cover.url }}
+                            style={{
+                              width: artSize * 0.56,
+                              height: artSize * 0.56,
+                              borderRadius: (artSize * 0.56) / 2,
+                            }}
+                          />
+                        ) : (
+                          <Ionicons name="musical-notes" size={44} color={activeAccent} />
+                        )}
+                      </View>
+                      <View
+                        style={{
+                          position: "absolute",
+                          width: 18,
+                          height: 18,
+                          borderRadius: 9,
+                          backgroundColor: "#0c0c0e",
+                          borderWidth: 2,
+                          borderColor: activeAccent,
+                        }}
+                      />
+                    </Animated.View>
+                    {/* Tonearm */}
+                    <Animated.View
+                      pointerEvents="none"
+                      style={{
+                        position: "absolute",
+                        top: -10,
+                        right: 4,
+                        width: 8,
+                        height: artSize * 0.5,
+                        borderRadius: 4,
+                        backgroundColor: "#d4d4d8",
+                        transformOrigin: "top center",
+                        transform: [{ rotate: tonearmRotate }],
+                        alignItems: "center",
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: 9,
+                          backgroundColor: activeAccent,
+                          marginTop: -6,
+                        }}
+                      />
+                    </Animated.View>
+                  </View>
+                ) : currentTrack.cover?.url ? (
                   <Image
                     source={{ uri: currentTrack.cover.url }}
                     style={[
@@ -224,7 +369,7 @@ export function PlayerScreen() {
                         width: artSize,
                         height: artSize,
                         backgroundColor: c.bgElevated,
-                        borderColor: c.borderPrimary,
+                        borderColor: artworkPalette ? `${artworkPalette.accent}66` : c.borderPrimary,
                       },
                     ]}
                   />
@@ -244,7 +389,7 @@ export function PlayerScreen() {
                     <Ionicons
                       name="musical-notes"
                       size={Math.round(artSize * 0.28)}
-                      color={c.accentPrimary}
+                      color={activeAccent}
                     />
                   </View>
                 )}
@@ -685,20 +830,48 @@ export function PlayerScreen() {
                           void seekTo(Math.max(0, line.timeMs + lyricsOffsetMs));
                         }}
                       >
-                        <Text
-                          style={[
-                            styles.lyricLine,
-                            {
-                              fontSize: active ? activeLyricFont : baseLyricFont,
-                              lineHeight: (active ? activeLyricFont : baseLyricFont) + 9,
-                              color: active ? c.accentPrimary : c.textPrimary,
-                              opacity: active ? 1 : inactiveOpacity,
-                              textAlign: lyricsAlign,
-                            },
-                          ]}
-                        >
-                          {line.text || "♪"}
-                        </Text>
+                        {active && line.words && line.words.length > 0 ? (
+                          <Text
+                            style={[
+                              styles.lyricLine,
+                              {
+                                fontSize: activeLyricFont,
+                                lineHeight: activeLyricFont + 9,
+                                textAlign: lyricsAlign,
+                              },
+                            ]}
+                          >
+                            {line.words.map((w, wi) => {
+                              const wordReached = positionMs + 120 - lyricsOffsetMs >= w.timeMs;
+                              return (
+                                <Text
+                                  key={`${w.timeMs}-${wi}`}
+                                  style={{
+                                    color: wordReached ? activeAccent : "rgba(255,255,255,0.45)",
+                                  }}
+                                >
+                                  {w.text}
+                                  {wi < line.words!.length - 1 ? " " : ""}
+                                </Text>
+                              );
+                            })}
+                          </Text>
+                        ) : (
+                          <Text
+                            style={[
+                              styles.lyricLine,
+                              {
+                                fontSize: active ? activeLyricFont : baseLyricFont,
+                                lineHeight: (active ? activeLyricFont : baseLyricFont) + 9,
+                                color: active ? activeAccent : c.textPrimary,
+                                opacity: active ? 1 : inactiveOpacity,
+                                textAlign: lyricsAlign,
+                              },
+                            ]}
+                          >
+                            {line.text || "♪"}
+                          </Text>
+                        )}
                       </Pressable>
                     );
                   })}
@@ -780,7 +953,7 @@ export function PlayerScreen() {
                   >
                     {item.cover?.url ? (
                       <Image
-                        source={{ uri: item.cover.url }}
+                        source={{ uri: queueThumbUri(item.cover.url) }}
                         style={[styles.queueCover, { backgroundColor: c.bgElevated }]}
                       />
                     ) : (

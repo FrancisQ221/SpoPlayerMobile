@@ -11,6 +11,11 @@ export const STORAGE_KEYS = {
   SETTINGS: "@spoplayer:settings_v1",
   SEARCH_HISTORY: "@spoplayer:search_history_v1",
   STATS: "@spoplayer:stats_v1",
+  OFFLINE_TRACKS: "@spoplayer:offline_tracks_v1",
+  LYRICS_CACHE: "@spoplayer:lyrics_cache_v1",
+  SAVED_CATALOG: "@spoplayer:saved_catalog_v1",
+  LOCAL_TRACKS: "@spoplayer:local_tracks_v1",
+  HOME_CACHE: "@spoplayer:home_cache_v1",
 } as const;
 
 const memoryCache = new Map<string, string | null>();

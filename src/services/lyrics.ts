@@ -1,7 +1,38 @@
-import type { LyricLine, LyricsCandidate, LyricsData } from "@/types/models";
+import { getCachedJson, readJson, setJsonDebounced, STORAGE_KEYS } from "@/services/storage";
+import type { LyricLine, LyricsCandidate, LyricsData, LyricWord } from "@/types/models";
 
 const LRC_LINE_RE = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
-const lyricsCache = new Map<string, LyricsData>();
+const LRC_WORD_RE = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]+)/g;
+const MAX_PERSISTED_LYRICS = 80;
+
+const memoryCache = new Map<string, LyricsData>();
+let diskLoaded = false;
+
+function toMs(mins: string, secs: string, fracRaw?: string): number {
+  const ms = Number((fracRaw || "0").padEnd(3, "0").slice(0, 3));
+  return (Number(mins) * 60 + Number(secs)) * 1000 + ms;
+}
+
+function parseWordTimestamps(lineBody: string): { cleanText: string; words?: LyricWord[] } {
+  LRC_WORD_RE.lastIndex = 0;
+  const words: LyricWord[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = LRC_WORD_RE.exec(lineBody)) !== null) {
+    const text = match[4].trim();
+    if (!text) continue;
+    words.push({
+      timeMs: toMs(match[1], match[2], match[3]),
+      text,
+    });
+  }
+  if (words.length === 0) {
+    return { cleanText: lineBody.trim() };
+  }
+  return {
+    cleanText: words.map((w) => w.text).join(" ").trim(),
+    words,
+  };
+}
 
 export function parseLrc(lrc: string): LyricLine[] {
   const lines: LyricLine[] = [];
@@ -10,20 +41,59 @@ export function parseLrc(lrc: string): LyricLine[] {
     LRC_LINE_RE.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = LRC_LINE_RE.exec(rawLine)) !== null) {
-      const mins = Number(match[1]);
-      const secs = Number(match[2]);
-      const fracRaw = match[3] || "0";
-      const ms = Number(fracRaw.padEnd(3, "0").slice(0, 3));
-      timestamps.push((mins * 60 + secs) * 1000 + ms);
+      timestamps.push(toMs(match[1], match[2], match[3]));
     }
-    const text = rawLine.replace(LRC_LINE_RE, "").trim();
     if (timestamps.length === 0) continue;
+    const body = rawLine.replace(LRC_LINE_RE, "");
+    const { cleanText, words } = parseWordTimestamps(body);
     for (const timeMs of timestamps) {
-      lines.push({ timeMs, text });
+      lines.push({
+        timeMs,
+        text: cleanText,
+        ...(words ? { words } : {}),
+      });
     }
   }
   lines.sort((a, b) => a.timeMs - b.timeMs);
   return lines;
+}
+
+async function ensureDiskCacheLoaded(): Promise<void> {
+  if (diskLoaded) return;
+  diskLoaded = true;
+  const saved = await readJson<Record<string, LyricsData>>(STORAGE_KEYS.LYRICS_CACHE, {});
+  if (saved && typeof saved === "object") {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v && Array.isArray(v.candidates)) {
+        memoryCache.set(k, v);
+      }
+    }
+  }
+}
+
+function persistLyricsCache(): void {
+  const entries = Array.from(memoryCache.entries()).slice(-MAX_PERSISTED_LYRICS);
+  memoryCache.clear();
+  const obj: Record<string, LyricsData> = {};
+  for (const [k, v] of entries) {
+    memoryCache.set(k, v);
+    obj[k] = v;
+  }
+  setJsonDebounced(STORAGE_KEYS.LYRICS_CACHE, obj);
+}
+
+export function clearLyricsCache(): void {
+  memoryCache.clear();
+  diskLoaded = true;
+  setJsonDebounced(STORAGE_KEYS.LYRICS_CACHE, {});
+}
+
+export function getLyricsCacheCount(): number {
+  if (!diskLoaded) {
+    const cached = getCachedJson<Record<string, LyricsData>>(STORAGE_KEYS.LYRICS_CACHE, {});
+    return cached && typeof cached === "object" ? Object.keys(cached).length : memoryCache.size;
+  }
+  return memoryCache.size;
 }
 
 function toCandidate(
@@ -70,8 +140,10 @@ export async function fetchLyrics(input: {
   const artist = input.artist.trim();
   if (!title) return null;
 
+  await ensureDiskCacheLoaded();
+
   const cacheKey = `${title.toLowerCase()}::${artist.toLowerCase()}::${Math.round((input.durationMs ?? 0) / 1000)}`;
-  const cached = lyricsCache.get(cacheKey);
+  const cached = memoryCache.get(cacheKey);
   if (cached) return cached;
 
   const params = new URLSearchParams({
@@ -103,11 +175,25 @@ export async function fetchLyrics(input: {
     if (getRes.ok) {
       const data = await getRes.json();
       if (data && typeof data === "object") {
-        pushCandidate(toCandidate(data as Record<string, unknown>, 0, "LRCLIB Exact"));
+        const exact = toCandidate(data as Record<string, unknown>, 0, "LRCLIB Exact");
+        pushCandidate(exact);
+        // Save 50% of lyrics API traffic when exact synced lyrics are already found
+        if (exact?.synced) {
+          const result: LyricsData = {
+            synced: true,
+            lines: exact.lines,
+            plain: exact.plain,
+            source: exact.source,
+            activeCandidateId: exact.id,
+            candidates,
+          };
+          memoryCache.set(cacheKey, result);
+          persistLyricsCache();
+          return result;
+        }
       }
     }
 
-    // Fetch alternative candidates so user can switch source/sync if needed
     const searchRes = await fetch(
       `https://lrclib.net/api/search?q=${encodeURIComponent(`${title} ${artist}`)}`,
       {
@@ -118,7 +204,6 @@ export async function fetchLyrics(input: {
     if (searchRes.ok) {
       const list = await searchRes.json();
       if (Array.isArray(list)) {
-        // Prefer synced entries first
         const sorted = [...list].sort((a, b) => {
           const aSynced = a?.syncedLyrics ? 1 : 0;
           const bSynced = b?.syncedLyrics ? 1 : 0;
@@ -154,11 +239,8 @@ export async function fetchLyrics(input: {
       candidates,
     };
 
-    if (lyricsCache.size > 60) {
-      const firstKey = lyricsCache.keys().next().value;
-      if (firstKey) lyricsCache.delete(firstKey);
-    }
-    lyricsCache.set(cacheKey, result);
+    memoryCache.set(cacheKey, result);
+    persistLyricsCache();
     return result;
   } catch {
     return null;

@@ -3,9 +3,10 @@ import { View } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { layout } from "@/theme";
 import { useThemeColors } from "@/store/settingsStore";
+import { useT } from "@/i18n";
 import { HomeScreen } from "@/screens/HomeScreen";
 import { SearchScreen } from "@/screens/SearchScreen";
 import { LibraryScreen } from "@/screens/LibraryScreen";
@@ -81,6 +82,7 @@ function ProfileStack() {
 
 export function RootNavigator() {
   const c = useThemeColors();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const tabBarHeight = layout.tabBarBaseHeight + insets.bottom;
 
@@ -121,22 +123,22 @@ export function RootNavigator() {
         <Tab.Screen
           name="Home"
           component={HomeStack}
-          options={{ tabBarLabel: "Inicio" }}
+          options={{ tabBarLabel: t("tab_home") }}
         />
         <Tab.Screen
           name="Search"
           component={SearchStack}
-          options={{ tabBarLabel: "Buscar" }}
+          options={{ tabBarLabel: t("tab_search") }}
         />
         <Tab.Screen
           name="Library"
           component={LibraryStack}
-          options={{ tabBarLabel: "Biblioteca" }}
+          options={{ tabBarLabel: t("tab_library") }}
         />
         <Tab.Screen
           name="Profile"
           component={ProfileStack}
-          options={{ tabBarLabel: "Perfil" }}
+          options={{ tabBarLabel: t("tab_profile") }}
         />
       </Tab.Navigator>
 

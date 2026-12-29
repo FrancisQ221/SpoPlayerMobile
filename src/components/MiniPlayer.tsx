@@ -1,9 +1,11 @@
 import React from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { layout, radii } from "@/theme";
 import { usePlayerStore } from "@/store/playerStore";
-import { useThemeColors } from "@/store/settingsStore";
+import { useThemeColors, useSettingsStore } from "@/store/settingsStore";
+import { useArtworkPalette } from "@/services/palette";
+import { getOptimalArtworkUrl, isDataSaverActive } from "@/services/network";
 import { formatArtists } from "@/types/models";
 
 interface MiniPlayerProps {
@@ -12,7 +14,15 @@ interface MiniPlayerProps {
 
 export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
   const c = useThemeColors();
+  const dynamicPlayerTint = useSettingsStore((s) => s.dynamicPlayerTint);
+  const compactArtwork = useSettingsStore((s) => s.compactArtwork);
+  const dataSaverMode = useSettingsStore((s) => s.dataSaverMode);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const palette = useArtworkPalette(currentTrack?.cover?.url, dynamicPlayerTint);
+  const thumbUri = compactArtwork
+    ? getOptimalArtworkUrl(currentTrack?.cover?.url, 144, isDataSaverActive(dataSaverMode))
+    : currentTrack?.cover?.url;
+  const accent = palette?.accent ?? c.accentPrimary;
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isLoading = usePlayerStore((s) => s.isLoading);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -34,15 +44,15 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
         styles.wrapper,
         {
           bottom: bottomOffset + layout.miniPlayerGap,
-          backgroundColor: c.bgGlass,
-          borderColor: c.borderSecondary,
+          backgroundColor: palette ? palette.darkBg : c.bgGlass,
+          borderColor: palette ? `${palette.accent}55` : c.borderSecondary,
         },
       ]}
     >
       <View style={styles.content}>
-        {currentTrack.cover?.url ? (
+        {thumbUri ? (
           <Image
-            source={{ uri: currentTrack.cover.url }}
+            source={{ uri: thumbUri }}
             style={[styles.cover, { backgroundColor: c.bgPanel }]}
           />
         ) : (
@@ -67,7 +77,7 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
               togglePlay();
             }}
             hitSlop={10}
-            style={[styles.playBtn, { backgroundColor: c.accentPrimary }]}
+            style={[styles.playBtn, { backgroundColor: accent }]}
           >
             {isLoading || isBuffering ? (
               <ActivityIndicator size="small" color={c.btnPrimaryText} />

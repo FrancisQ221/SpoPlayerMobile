@@ -702,7 +702,12 @@ export const supabaseBackend = {
 
   async updatePlaylist(
     id: string,
-    patch: { title?: string; description?: string | null; isPublic?: boolean },
+    patch: {
+      title?: string;
+      description?: string | null;
+      isPublic?: boolean;
+      coverUrl?: string | null;
+    },
   ): Promise<UserPlaylist> {
     const now = new Date().toISOString();
     const cached = getCachedJson<UserPlaylist[]>(STORAGE_KEYS.PLAYLISTS, []);
@@ -717,6 +722,7 @@ export const supabaseBackend = {
           ? { description: patch.description?.trim() || undefined }
           : {}),
         ...(patch.isPublic !== undefined ? { isPublic: patch.isPublic } : {}),
+        ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
         updatedAt: now,
       };
       return updatedItem;
@@ -735,6 +741,7 @@ export const supabaseBackend = {
             payload.description = patch.description?.trim() || null;
           }
           if (patch.isPublic !== undefined) payload.is_public = patch.isPublic;
+          if (patch.coverUrl !== undefined) payload.cover_url = patch.coverUrl;
           const { error } = await supabase
             .from("playlists")
             .update(payload)
@@ -767,6 +774,39 @@ export const supabaseBackend = {
         username: this.getCachedUser()?.username ?? "user",
       },
     };
+  },
+
+  async reorderPlaylistTracks(
+    playlistId: string,
+    orderedItems: { id: string; position: number }[],
+  ): Promise<void> {
+    if (!orderedItems.length) return;
+    const posById = new Map(orderedItems.map((o) => [o.id, o.position]));
+    const cachedItems = await readJson<UserPlaylistItem[]>(
+      playlistTracksKey(playlistId),
+      [],
+    );
+    const reordered = cachedItems
+      .map((it) => ({
+        ...it,
+        position: posById.get(it.id) ?? it.position,
+      }))
+      .sort((a, b) => a.position - b.position);
+    setJsonDebounced(playlistTracksKey(playlistId), reordered);
+
+    if (!isValidUuid(playlistId)) return;
+    try {
+      await Promise.all(
+        orderedItems.map((item) =>
+          supabase
+            .from("playlist_tracks")
+            .update({ position: item.position })
+            .match({ id: item.id, playlist_id: playlistId }),
+        ),
+      );
+    } catch {
+      // Keep local order if offline
+    }
   },
 
   async deletePlaylist(id: string): Promise<void> {

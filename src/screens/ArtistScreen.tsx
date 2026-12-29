@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { getListBottomPadding, radii, spacing } from "@/theme";
 import { getArtistDetails } from "@/services/innertube";
 import { useLibraryStore } from "@/store/libraryStore";

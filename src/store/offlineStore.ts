@@ -1,0 +1,346 @@
+import { Directory, File, Paths } from "expo-file-system";
+import { create } from "zustand";
+import { resolveAudioStream } from "@/services/innertube";
+import { getNetworkSnapshot } from "@/services/network";
+import { getCachedJson, setJsonDebounced, STORAGE_KEYS } from "@/services/storage";
+import { useSettingsStore } from "@/store/settingsStore";
+import { compactTrackSnapshot, type Track } from "@/types/models";
+
+const OFFLINE_DIR_NAME = ".spo_offline";
+const OFFLINE_EXT = ".spocache";
+const MIN_VALID_BYTES = 8 * 1024;
+
+export interface OfflineTrackEntry {
+  trackId: string;
+  track: Track;
+  fileName: string;
+  sizeBytes: number;
+  codec: "aac" | "opus";
+  bitrate: number;
+  downloadedAt: number;
+}
+
+interface OfflineBatchProgress {
+  label: string;
+  completed: number;
+  total: number;
+}
+
+interface OfflineState {
+  entries: Record<string, OfflineTrackEntry>;
+  downloadingIds: Record<string, boolean>;
+  batchProgress: OfflineBatchProgress | null;
+  totalBytes: number;
+
+  hydrate: () => void;
+  isDownloaded: (trackId: string) => boolean;
+  isDownloading: (trackId: string) => boolean;
+  getOfflineTracks: () => Track[];
+  getLocalUri: (trackId: string) => string | null;
+  downloadTrack: (track: Track, options?: { allowCellular?: boolean }) => Promise<boolean>;
+  downloadTracks: (
+    tracks: Track[],
+    label?: string,
+    options?: { allowCellular?: boolean },
+  ) => Promise<{ saved: number; failed: number; blockedByWifiOnly?: boolean }>;
+  removeTrack: (trackId: string) => void;
+  removeTracks: (trackIds: string[]) => void;
+  clearAll: () => void;
+}
+
+function safeFileName(trackId: string): string {
+  const clean = trackId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "track";
+  return `${clean}${OFFLINE_EXT}`;
+}
+
+function getOfflineDir(): Directory {
+  return new Directory(Paths.document, OFFLINE_DIR_NAME);
+}
+
+function ensureOfflineDir(): Directory {
+  const dir = getOfflineDir();
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
+  }
+  // Keep Android media scanner out of the private cache folder
+  try {
+    const noMedia = new File(dir, ".nomedia");
+    if (!noMedia.exists) {
+      noMedia.create({ intermediates: true, overwrite: false });
+    }
+  } catch {
+    // Non-fatal
+  }
+  return dir;
+}
+
+function computeTotalBytes(entries: Record<string, OfflineTrackEntry>): number {
+  let sum = 0;
+  for (const e of Object.values(entries)) {
+    sum += Number.isFinite(e.sizeBytes) ? e.sizeBytes : 0;
+  }
+  return sum;
+}
+
+function persistEntries(entries: Record<string, OfflineTrackEntry>): void {
+  setJsonDebounced(STORAGE_KEYS.OFFLINE_TRACKS, entries);
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+export const useOfflineStore = create<OfflineState>((set, get) => ({
+  entries: {},
+  downloadingIds: {},
+  batchProgress: null,
+  totalBytes: 0,
+
+  hydrate: () => {
+    const saved = getCachedJson<Record<string, OfflineTrackEntry>>(
+      STORAGE_KEYS.OFFLINE_TRACKS,
+      {},
+    );
+    if (!saved || typeof saved !== "object") return;
+
+    const valid: Record<string, OfflineTrackEntry> = {};
+    let pruned = false;
+
+    try {
+      const dir = getOfflineDir();
+      for (const [id, entry] of Object.entries(saved)) {
+        if (!entry?.fileName || !entry?.track) {
+          pruned = true;
+          continue;
+        }
+        const f = new File(dir, entry.fileName);
+        if (f.exists && (f.size ?? 0) > MIN_VALID_BYTES) {
+          valid[id] = {
+            ...entry,
+            sizeBytes: f.size || entry.sizeBytes,
+          };
+        } else {
+          pruned = true;
+        }
+      }
+    } catch {
+      Object.assign(valid, saved);
+    }
+
+    set({ entries: valid, totalBytes: computeTotalBytes(valid) });
+    if (pruned) {
+      persistEntries(valid);
+    }
+  },
+
+  isDownloaded: (trackId) => Boolean(get().entries[trackId]),
+
+  isDownloading: (trackId) => Boolean(get().downloadingIds[trackId]),
+
+  getOfflineTracks: () =>
+    Object.values(get().entries)
+      .sort((a, b) => b.downloadedAt - a.downloadedAt)
+      .map((e) => e.track),
+
+  getLocalUri: (trackId) => {
+    const entry = get().entries[trackId];
+    if (!entry) return null;
+    try {
+      const file = new File(getOfflineDir(), entry.fileName);
+      if (file.exists && (file.size ?? 0) > MIN_VALID_BYTES) {
+        return file.uri;
+      }
+      // File disappeared externally — clean stale entry
+      get().removeTrack(trackId);
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
+  downloadTrack: async (track, options) => {
+    if (!track?.id) return false;
+    if (get().getLocalUri(track.id)) return true;
+    if (get().downloadingIds[track.id]) return false;
+
+    const { audioQuality, preferredCodec, wifiOnlyDownloads } = useSettingsStore.getState();
+    if (wifiOnlyDownloads && !options?.allowCellular) {
+      const net = await getNetworkSnapshot(true);
+      if (net.type === "cellular" || net.isMetered || net.type === "offline") {
+        return false;
+      }
+    }
+
+    set((s) => ({
+      downloadingIds: { ...s.downloadingIds, [track.id]: true },
+    }));
+
+    const dir = ensureOfflineDir();
+    const fileName = safeFileName(track.id);
+    const partFile = new File(dir, `${fileName}.part`);
+    const finalFile = new File(dir, fileName);
+
+    try {
+      const stream = await resolveAudioStream(track.id, {
+        quality: audioQuality,
+        preferredCodec,
+      });
+
+      if (partFile.exists) {
+        try {
+          partFile.delete();
+        } catch {
+          // ignore
+        }
+      }
+
+      await File.downloadFileAsync(stream.url, partFile, {
+        idempotent: true,
+        headers: {
+          "User-Agent": "Mozilla/5.0 SpoPlayerMobile",
+        },
+      });
+
+      const downloadedSize = partFile.size ?? 0;
+      if (!partFile.exists || downloadedSize < MIN_VALID_BYTES) {
+        throw new Error("Archivo descargado incompleto.");
+      }
+
+      if (finalFile.exists) {
+        try {
+          finalFile.delete();
+        } catch {
+          // ignore
+        }
+      }
+      partFile.move(finalFile);
+
+      const entry: OfflineTrackEntry = {
+        trackId: track.id,
+        track: compactTrackSnapshot(track),
+        fileName,
+        sizeBytes: finalFile.size || downloadedSize,
+        codec: stream.codec,
+        bitrate: stream.bitrate,
+        downloadedAt: Date.now(),
+      };
+
+      const nextEntries = { ...get().entries, [track.id]: entry };
+      set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+      persistEntries(nextEntries);
+      return true;
+    } catch {
+      try {
+        if (partFile.exists) partFile.delete();
+      } catch {
+        // ignore
+      }
+      return false;
+    } finally {
+      set((s) => {
+        const next = { ...s.downloadingIds };
+        delete next[track.id];
+        return { downloadingIds: next };
+      });
+    }
+  },
+
+  downloadTracks: async (tracks, label = "Descargando", options) => {
+    const { wifiOnlyDownloads } = useSettingsStore.getState();
+    if (wifiOnlyDownloads && !options?.allowCellular) {
+      const net = await getNetworkSnapshot(true);
+      if (net.type === "cellular" || net.isMetered || net.type === "offline") {
+        return { saved: 0, failed: 0, blockedByWifiOnly: true };
+      }
+    }
+
+    const pending = tracks.filter((t) => t?.id && !get().getLocalUri(t.id));
+    if (pending.length === 0) {
+      return { saved: tracks.length, failed: 0 };
+    }
+
+    let completed = 0;
+    let saved = tracks.length - pending.length;
+    let failed = 0;
+    let cursor = 0;
+
+    set({
+      batchProgress: { label, completed: 0, total: pending.length },
+    });
+
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const track = pending[cursor++];
+        const ok = await get().downloadTrack(track, options);
+        completed += 1;
+        if (ok) saved += 1;
+        else failed += 1;
+        set({
+          batchProgress: { label, completed, total: pending.length },
+        });
+      }
+    };
+
+    const concurrency = Math.min(2, pending.length);
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    set({ batchProgress: null });
+    return { saved, failed };
+  },
+
+  removeTrack: (trackId) => {
+    const entry = get().entries[trackId];
+    if (entry) {
+      try {
+        const f = new File(getOfflineDir(), entry.fileName);
+        if (f.exists) f.delete();
+      } catch {
+        // ignore
+      }
+    }
+    const nextEntries = { ...get().entries };
+    delete nextEntries[trackId];
+    set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+    persistEntries(nextEntries);
+  },
+
+  removeTracks: (trackIds) => {
+    const dir = getOfflineDir();
+    const nextEntries = { ...get().entries };
+    let changed = false;
+    for (const id of trackIds) {
+      const entry = nextEntries[id];
+      if (!entry) continue;
+      try {
+        const f = new File(dir, entry.fileName);
+        if (f.exists) f.delete();
+      } catch {
+        // ignore
+      }
+      delete nextEntries[id];
+      changed = true;
+    }
+    if (changed) {
+      set({ entries: nextEntries, totalBytes: computeTotalBytes(nextEntries) });
+      persistEntries(nextEntries);
+    }
+  },
+
+  clearAll: () => {
+    try {
+      const dir = getOfflineDir();
+      if (dir.exists) {
+        dir.delete();
+      }
+    } catch {
+      // ignore
+    }
+    set({ entries: {}, totalBytes: 0, batchProgress: null });
+    persistEntries({});
+  },
+}));

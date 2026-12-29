@@ -1,8 +1,10 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing } from "@/theme";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
+import { useOfflineStore } from "@/store/offlineStore";
+import { getOptimalArtworkUrl, isDataSaverActive } from "@/services/network";
 import { formatArtists, formatDuration, type Track } from "@/types/models";
 
 interface TrackRowProps {
@@ -26,7 +28,13 @@ export function TrackRow({
 }: TrackRowProps) {
   const c = useThemeColors();
   const compact = useSettingsStore((s) => s.uiDensity === "compact");
+  const compactArtwork = useSettingsStore((s) => s.compactArtwork);
+  const dataSaverMode = useSettingsStore((s) => s.dataSaverMode);
+  const isOffline = useOfflineStore((s) => Boolean(s.entries[track.id]));
   const coverSize = compact ? 42 : 48;
+  const thumbUri = compactArtwork
+    ? getOptimalArtworkUrl(track.cover?.url, 128, isDataSaverActive(dataSaverMode))
+    : track.cover?.url;
 
   return (
     <Pressable
@@ -62,9 +70,9 @@ export function TrackRow({
           { width: coverSize, height: coverSize, borderRadius: radii.md },
         ]}
       >
-        {track.cover?.url ? (
+        {thumbUri ? (
           <Image
-            source={{ uri: track.cover.url }}
+            source={{ uri: thumbUri }}
             style={{
               width: coverSize,
               height: coverSize,
@@ -119,10 +127,15 @@ export function TrackRow({
             </View>
           ) : null}
         </View>
-        <Text style={[styles.subtitle, { color: c.textSecondary }]} numberOfLines={1}>
-          {formatArtists(track.artists)}
-          {track.durationMs > 0 ? ` · ${formatDuration(track.durationMs)}` : ""}
-        </Text>
+        <View style={styles.subtitleRow}>
+          {isOffline ? (
+            <Ionicons name="cloud-done" size={12} color={c.accentPrimary} />
+          ) : null}
+          <Text style={[styles.subtitle, { color: c.textSecondary }]} numberOfLines={1}>
+            {formatArtists(track.artists)}
+            {track.durationMs > 0 ? ` · ${formatDuration(track.durationMs)}` : ""}
+          </Text>
+        </View>
       </View>
 
       <View style={styles.actions}>
@@ -216,8 +229,14 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: "800",
   },
+  subtitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
   subtitle: {
     fontSize: 12.5,
+    flexShrink: 1,
   },
   actions: {
     flexDirection: "row",

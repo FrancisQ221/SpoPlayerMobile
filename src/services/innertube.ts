@@ -92,8 +92,60 @@ interface CachedStreamEntry {
   expiresAtMs: number;
 }
 
+interface CachedMetaEntry<T = unknown> {
+  value: T;
+  expiresAtMs: number;
+}
+
+const META_CACHE_MAX = 80;
+const SEARCH_TTL_MS = 10 * 60_000;
+const DETAIL_TTL_MS = 30 * 60_000;
+const RADIO_TTL_MS = 15 * 60_000;
+
 const streamCache = new Map<string, CachedStreamEntry>();
 const pendingPrefetches = new Map<string, Promise<ResolvedAudioStream | null>>();
+const metaCache = new Map<string, CachedMetaEntry>();
+const inflightMeta = new Map<string, Promise<unknown>>();
+
+function readMetaCache<T>(key: string): T | null {
+  const entry = metaCache.get(key);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAtMs) {
+    metaCache.delete(key);
+    return null;
+  }
+  return entry.value as T;
+}
+
+function writeMetaCache<T>(key: string, value: T, ttlMs: number): T {
+  if (metaCache.size >= META_CACHE_MAX) {
+    const oldest = metaCache.keys().next().value;
+    if (oldest) metaCache.delete(oldest);
+  }
+  metaCache.set(key, { value, expiresAtMs: Date.now() + ttlMs });
+  return value;
+}
+
+async function cachedMetaCall<T>(
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+  skipCache = false,
+): Promise<T> {
+  if (!skipCache) {
+    const hit = readMetaCache<T>(key);
+    if (hit !== null) return hit;
+    const inflight = inflightMeta.get(key);
+    if (inflight) return inflight as Promise<T>;
+  }
+  const job = loader()
+    .then((res) => writeMetaCache(key, res, ttlMs))
+    .finally(() => {
+      inflightMeta.delete(key);
+    });
+  inflightMeta.set(key, job);
+  return job;
+}
 
 let lastWorkingProfile: InnertubeProfile | null = null;
 
@@ -684,6 +736,10 @@ export async function searchMusic(
   const clean = query.trim();
   if (!clean) return [];
 
+  const cacheKey = `search:${type}:${clean.toLowerCase()}`;
+  const cached = readMetaCache<SearchResult[]>(cacheKey);
+  if (cached) return cached;
+
   const params = type === "all" ? undefined : SEARCH_PARAMS[type];
   const body = await postInnertube(
     "search",
@@ -725,7 +781,7 @@ export async function searchMusic(
     seen.add(key);
     results.push(mapped);
   }
-  return results;
+  return writeMetaCache(cacheKey, results, SEARCH_TTL_MS);
 }
 
 function browseTracks(body: unknown, fallbackArtists: TrackArtist[] = []): Track[] {
@@ -747,52 +803,56 @@ export async function getAlbumDetails(
   albumId: string,
   signal?: AbortSignal,
 ): Promise<AlbumDetails> {
-  const body = await postInnertube("browse", { browseId: albumId }, { signal });
-  const header = findFirst(body, "musicResponsiveHeaderRenderer");
-  const title = getText(header?.title) || "Álbum";
-  const artists = runsToArtists(
-    getRuns(header?.straplineTextOne),
-    (t) => t === "MUSIC_PAGE_TYPE_ARTIST",
-  );
-  const cover = coverFromThumbnail(header?.thumbnail);
-  const year = yearFromRuns(header?.subtitle);
-  const tracks = browseTracks(body, artists).map((t) => ({
-    ...t,
-    cover: cover ?? t.cover,
-    album: t.album ?? { id: albumId, title },
-  }));
-  return {
-    type: "album",
-    id: albumId,
-    title,
-    artists: artists.length > 0 ? artists : [{ id: "unknown", name: "Artista" }],
-    year,
-    cover,
-    tracks,
-  };
+  return cachedMetaCall(`album:${albumId}`, DETAIL_TTL_MS, async () => {
+    const body = await postInnertube("browse", { browseId: albumId }, { signal });
+    const header = findFirst(body, "musicResponsiveHeaderRenderer");
+    const title = getText(header?.title) || "Álbum";
+    const artists = runsToArtists(
+      getRuns(header?.straplineTextOne),
+      (t) => t === "MUSIC_PAGE_TYPE_ARTIST",
+    );
+    const cover = coverFromThumbnail(header?.thumbnail);
+    const year = yearFromRuns(header?.subtitle);
+    const tracks = browseTracks(body, artists).map((t) => ({
+      ...t,
+      cover: cover ?? t.cover,
+      album: t.album ?? { id: albumId, title },
+    }));
+    return {
+      type: "album",
+      id: albumId,
+      title,
+      artists: artists.length > 0 ? artists : [{ id: "unknown", name: "Artista" }],
+      year,
+      cover,
+      tracks,
+    };
+  });
 }
 
 export async function getCatalogPlaylistDetails(
   playlistId: string,
   signal?: AbortSignal,
 ): Promise<CatalogPlaylistDetails> {
-  const browseId = /^(VL|MPRE|UC|FE)/.test(playlistId)
-    ? playlistId
-    : `VL${playlistId}`;
-  const body = await postInnertube("browse", { browseId }, { signal });
-  const header = findFirst(body, "musicResponsiveHeaderRenderer");
-  const title = getText(header?.title) || "Playlist";
-  const cover = coverFromThumbnail(header?.thumbnail);
-  const description = getText(header?.description);
-  const tracks = browseTracks(body);
-  return {
-    type: "playlist",
-    id: playlistId,
-    title,
-    description,
-    cover,
-    tracks,
-  };
+  return cachedMetaCall(`playlist:${playlistId}`, DETAIL_TTL_MS, async () => {
+    const browseId = /^(VL|MPRE|UC|FE)/.test(playlistId)
+      ? playlistId
+      : `VL${playlistId}`;
+    const body = await postInnertube("browse", { browseId }, { signal });
+    const header = findFirst(body, "musicResponsiveHeaderRenderer");
+    const title = getText(header?.title) || "Playlist";
+    const cover = coverFromThumbnail(header?.thumbnail);
+    const description = getText(header?.description);
+    const tracks = browseTracks(body);
+    return {
+      type: "playlist",
+      id: playlistId,
+      title,
+      description,
+      cover,
+      tracks,
+    };
+  });
 }
 
 function parseMonthlyListeners(
@@ -904,48 +964,50 @@ export async function getArtistDetails(
   artistId: string,
   signal?: AbortSignal,
 ): Promise<ArtistDetails> {
-  const body = await postInnertube("browse", { browseId: artistId }, { signal });
-  const header =
-    findFirst(body, "musicImmersiveHeaderRenderer") ??
-    findFirst(body, "musicVisualHeaderRenderer") ??
-    findFirst(body, "musicHeaderRenderer") ??
-    findFirst(body, "musicResponsiveHeaderRenderer");
-  const name = getText(header?.title) || "Artista";
-  const description = getText(header?.description);
-  const monthlyListeners = parseMonthlyListeners(header);
-  const cover = coverFromThumbnail(header?.thumbnail, { isArtist: true, size: 720 });
-  const releases = mapArtistReleases(body);
-  let tracks = browseTracks(body, [{ id: artistId, name }]);
+  return cachedMetaCall(`artist:${artistId}`, DETAIL_TTL_MS, async () => {
+    const body = await postInnertube("browse", { browseId: artistId }, { signal });
+    const header =
+      findFirst(body, "musicImmersiveHeaderRenderer") ??
+      findFirst(body, "musicVisualHeaderRenderer") ??
+      findFirst(body, "musicHeaderRenderer") ??
+      findFirst(body, "musicResponsiveHeaderRenderer");
+    const name = getText(header?.title) || "Artista";
+    const description = getText(header?.description);
+    const monthlyListeners = parseMonthlyListeners(header);
+    const cover = coverFromThumbnail(header?.thumbnail, { isArtist: true, size: 512 });
+    const releases = mapArtistReleases(body);
+    let tracks = browseTracks(body, [{ id: artistId, name }]);
 
-  const topSongs = findArtistTopSongsBrowse(body);
-  if (topSongs) {
-    const expanded = await postInnertube(
-      "browse",
-      {
-        browseId: topSongs.browseId,
-        ...(topSongs.params ? { params: topSongs.params } : {}),
-      },
-      { signal },
-    )
-      .then((tb) => browseTracks(tb, [{ id: artistId, name }]))
-      .catch(() => []);
-    if (expanded.length > tracks.length) {
-      tracks = expanded;
+    const topSongs = findArtistTopSongsBrowse(body);
+    if (topSongs) {
+      const expanded = await postInnertube(
+        "browse",
+        {
+          browseId: topSongs.browseId,
+          ...(topSongs.params ? { params: topSongs.params } : {}),
+        },
+        { signal },
+      )
+        .then((tb) => browseTracks(tb, [{ id: artistId, name }]))
+        .catch(() => []);
+      if (expanded.length > tracks.length) {
+        tracks = expanded;
+      }
     }
-  }
 
-  return {
-    type: "artist",
-    id: artistId,
-    name,
-    verified: isVerifiedArtist(monthlyListeners),
-    ...(monthlyListeners ? { monthlyListeners } : {}),
-    description,
-    cover,
-    tracks,
-    albums: releases.albums,
-    singles: releases.singles,
-  };
+    return {
+      type: "artist",
+      id: artistId,
+      name,
+      verified: isVerifiedArtist(monthlyListeners),
+      ...(monthlyListeners ? { monthlyListeners } : {}),
+      description,
+      cover,
+      tracks,
+      albums: releases.albums,
+      singles: releases.singles,
+    };
+  });
 }
 
 export async function getRadioTracks(
@@ -954,23 +1016,13 @@ export async function getRadioTracks(
   signal?: AbortSignal,
 ): Promise<Track[]> {
   const cleanId = videoId.replace(/^yt:/, "");
-  let body = await postInnertube(
-    "next",
-    { videoId: cleanId, playlistId: `RDAMVM${cleanId}` },
-    { signal },
-  );
-  let items: unknown[] = [];
-  walkRecords(body, (rec) => {
-    const panel = asRecord(rec.playlistPanelRenderer);
-    if (panel && Array.isArray(panel.contents)) {
-      items = panel.contents;
-      return true;
-    }
-    return false;
-  });
-
-  if (items.length === 0) {
-    body = await postInnertube("next", { videoId: cleanId }, { signal });
+  return cachedMetaCall(`radio:${cleanId}:${limit}`, RADIO_TTL_MS, async () => {
+    let body = await postInnertube(
+      "next",
+      { videoId: cleanId, playlistId: `RDAMVM${cleanId}` },
+      { signal },
+    );
+    let items: unknown[] = [];
     walkRecords(body, (rec) => {
       const panel = asRecord(rec.playlistPanelRenderer);
       if (panel && Array.isArray(panel.contents)) {
@@ -979,19 +1031,31 @@ export async function getRadioTracks(
       }
       return false;
     });
-  }
 
-  const tracks: Track[] = [];
-  const seen = new Set<string>([cleanId]);
-  for (const raw of items) {
-    const t = mapQueueTrack(raw);
-    if (t && !seen.has(t.id)) {
-      seen.add(t.id);
-      tracks.push(t);
-      if (tracks.length >= limit) break;
+    if (items.length === 0) {
+      body = await postInnertube("next", { videoId: cleanId }, { signal });
+      walkRecords(body, (rec) => {
+        const panel = asRecord(rec.playlistPanelRenderer);
+        if (panel && Array.isArray(panel.contents)) {
+          items = panel.contents;
+          return true;
+        }
+        return false;
+      });
     }
-  }
-  return tracks;
+
+    const tracks: Track[] = [];
+    const seen = new Set<string>([cleanId]);
+    for (const raw of items) {
+      const t = mapQueueTrack(raw);
+      if (t && !seen.has(t.id)) {
+        seen.add(t.id);
+        tracks.push(t);
+        if (tracks.length >= limit) break;
+      }
+    }
+    return tracks;
+  });
 }
 
 async function assertStreamReachable(

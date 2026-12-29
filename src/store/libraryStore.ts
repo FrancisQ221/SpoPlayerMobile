@@ -1,20 +1,29 @@
 import { create } from "zustand";
 import { supabaseBackend } from "@/services/supabaseBackend";
 import { offlineSyncQueue } from "@/services/offlineSyncQueue";
-import type { Track, UserPlaylist } from "@/types/models";
+import { getNetworkSnapshot } from "@/services/network";
+import { getCachedJson, setJsonDebounced, STORAGE_KEYS } from "@/services/storage";
+import type { SavedCatalogItem, Track, UserPlaylist } from "@/types/models";
+
+const SYNC_COOLDOWN_WIFI_MS = 3 * 60_000;
+const SYNC_COOLDOWN_CELLULAR_MS = 10 * 60_000;
+let lastRefreshAtMs = 0;
 
 interface LibraryState {
   likes: Track[];
   likedIds: Set<string>;
   playlists: UserPlaylist[];
+  savedCatalog: SavedCatalogItem[];
   pendingSyncCount: number;
   loading: boolean;
   error: string | null;
 
   hydrate: () => void;
-  refresh: () => Promise<void>;
+  refresh: (force?: boolean) => Promise<void>;
   isLiked: (trackId: string) => boolean;
   toggleLike: (track: Track) => Promise<void>;
+  isCatalogSaved: (id: string, kind: "album" | "catalog") => boolean;
+  toggleSaveCatalog: (item: Omit<SavedCatalogItem, "savedAt">) => boolean;
   createPlaylist: (
     title: string,
     description?: string,
@@ -22,11 +31,20 @@ interface LibraryState {
   ) => Promise<UserPlaylist>;
   updatePlaylist: (
     id: string,
-    patch: { title?: string; description?: string | null; isPublic?: boolean },
+    patch: {
+      title?: string;
+      description?: string | null;
+      isPublic?: boolean;
+      coverUrl?: string | null;
+    },
   ) => Promise<UserPlaylist>;
   deletePlaylist: (id: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, itemId: string) => Promise<void>;
+  reorderPlaylistTracks: (
+    playlistId: string,
+    orderedItems: { id: string; position: number }[],
+  ) => Promise<void>;
   clear: () => void;
 }
 
@@ -34,6 +52,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   likes: [],
   likedIds: new Set(),
   playlists: [],
+  savedCatalog: [],
   pendingSyncCount: 0,
   loading: false,
   error: null,
@@ -41,15 +60,43 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrate: () => {
     const likes = supabaseBackend.getCachedLikes();
     const playlists = supabaseBackend.getCachedPlaylists();
+    const savedCatalog = getCachedJson<SavedCatalogItem[]>(STORAGE_KEYS.SAVED_CATALOG, []);
     set({
       likes,
       likedIds: new Set(likes.map((t) => t.id)),
       playlists,
+      savedCatalog: Array.isArray(savedCatalog) ? savedCatalog : [],
       pendingSyncCount: offlineSyncQueue.getPendingCount(),
     });
   },
 
-  refresh: async () => {
+  isCatalogSaved: (id, kind) =>
+    get().savedCatalog.some((it) => it.id === id && it.kind === kind),
+
+  toggleSaveCatalog: (item) => {
+    const current = get().savedCatalog;
+    const exists = current.some((it) => it.id === item.id && it.kind === item.kind);
+    const next = exists
+      ? current.filter((it) => !(it.id === item.id && it.kind === item.kind))
+      : [{ ...item, savedAt: Date.now() }, ...current];
+    set({ savedCatalog: next });
+    setJsonDebounced(STORAGE_KEYS.SAVED_CATALOG, next);
+    return !exists;
+  },
+
+  refresh: async (force = false) => {
+    const pendingCount = offlineSyncQueue.getPendingCount();
+    if (!force && pendingCount === 0 && lastRefreshAtMs > 0) {
+      const net = await getNetworkSnapshot();
+      if (net.type === "offline") return;
+      const cooldown = net.type === "cellular" || net.isMetered
+        ? SYNC_COOLDOWN_CELLULAR_MS
+        : SYNC_COOLDOWN_WIFI_MS;
+      if (Date.now() - lastRefreshAtMs < cooldown) {
+        return;
+      }
+    }
+
     set({ loading: true, error: null });
     try {
       await supabaseBackend.flushPendingSync();
@@ -57,6 +104,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         supabaseBackend.listLikedTracks(200),
         supabaseBackend.listPlaylists(),
       ]);
+      lastRefreshAtMs = Date.now();
       set({
         likes,
         likedIds: new Set(likes.map((t) => t.id)),
@@ -150,6 +198,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   removeTrackFromPlaylist: async (playlistId, itemId) => {
     await supabaseBackend.removeTrackFromPlaylist(playlistId, itemId);
     set({ pendingSyncCount: offlineSyncQueue.getPendingCount() });
+  },
+
+  reorderPlaylistTracks: async (playlistId, orderedItems) => {
+    await supabaseBackend.reorderPlaylistTracks(playlistId, orderedItems);
   },
 
   clear: () =>

@@ -13,13 +13,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { getListBottomPadding, radii, spacing } from "@/theme";
 import { searchMusic } from "@/services/innertube";
+import { getOptimalArtworkUrl, isDataSaverActive } from "@/services/network";
 import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useSearchHistoryStore } from "@/store/searchHistoryStore";
-import { useThemeColors } from "@/store/settingsStore";
+import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { TrackRow } from "@/components/TrackRow";
 import { EmptyState } from "@/components/EmptyState";
 import { ThemeBackground } from "@/components/ThemeBackground";
@@ -54,6 +55,10 @@ export function SearchScreen() {
   const addHistoryItem = useSearchHistoryStore((s) => s.addItem);
   const removeHistoryItem = useSearchHistoryStore((s) => s.removeItem);
   const clearHistory = useSearchHistoryStore((s) => s.clearHistory);
+  const compactArtwork = useSettingsStore((s) => s.compactArtwork);
+  const dataSaverMode = useSettingsStore((s) => s.dataSaverMode);
+  const optArt = (url: string | undefined, px = 144) =>
+    compactArtwork ? getOptimalArtworkUrl(url, px, isDataSaverActive(dataSaverMode)) : url;
 
   const handleQueryChange = (text: string) => {
     setQuery(text);
@@ -167,7 +172,7 @@ export function SearchScreen() {
         >
           {item.cover?.url ? (
             <Image
-              source={{ uri: item.cover.url }}
+              source={{ uri: optArt(item.cover.url) }}
               style={[
                 styles.entityCover,
                 { borderRadius: 25, backgroundColor: c.bgElevated },
@@ -222,7 +227,7 @@ export function SearchScreen() {
         >
           {item.cover?.url ? (
             <Image
-              source={{ uri: item.cover.url }}
+              source={{ uri: optArt(item.cover.url) }}
               style={[styles.entityCover, { backgroundColor: c.bgElevated }]}
             />
           ) : (
@@ -273,7 +278,7 @@ export function SearchScreen() {
       >
         {item.cover?.url ? (
           <Image
-            source={{ uri: item.cover.url }}
+            source={{ uri: optArt(item.cover.url) }}
             style={[styles.entityCover, { backgroundColor: c.bgElevated }]}
           />
         ) : (
@@ -415,7 +420,7 @@ export function SearchScreen() {
               >
                 {item.coverUrl ? (
                   <Image
-                    source={{ uri: item.coverUrl }}
+                    source={{ uri: optArt(item.coverUrl) }}
                     style={[
                       styles.historyCover,
                       {

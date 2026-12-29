@@ -70,7 +70,7 @@ export const ACCENT_THEMES: readonly AccentThemePreset[] = [
     gradientTop: "#2c1608",
     tintSoft: "rgba(249, 115, 22, 0.18)",
     borderSoft: "rgba(249, 115, 22, 0.28)",
-    wallpaper: require("../assets/wallpapers/nocturne-vinyl.jpg"),
+    wallpaper: require("../assets/wallpapers/nocturne-vinyl.webp"),
   },
   {
     id: "cosmos",
@@ -83,7 +83,7 @@ export const ACCENT_THEMES: readonly AccentThemePreset[] = [
     gradientTop: "#0d1f40",
     tintSoft: "rgba(59, 130, 246, 0.18)",
     borderSoft: "rgba(59, 130, 246, 0.28)",
-    wallpaper: require("../assets/wallpapers/cosmos.jpg"),
+    wallpaper: require("../assets/wallpapers/cosmos.webp"),
   },
   {
     id: "nebula",
@@ -96,7 +96,7 @@ export const ACCENT_THEMES: readonly AccentThemePreset[] = [
     gradientTop: "#1f123d",
     tintSoft: "rgba(139, 92, 246, 0.18)",
     borderSoft: "rgba(139, 92, 246, 0.30)",
-    wallpaper: require("../assets/wallpapers/nebula.jpg"),
+    wallpaper: require("../assets/wallpapers/nebula.webp"),
     wallpaperBlur: 1.5,
   },
   {
@@ -110,7 +110,7 @@ export const ACCENT_THEMES: readonly AccentThemePreset[] = [
     gradientTop: "#232327",
     tintSoft: "rgba(255, 255, 255, 0.14)",
     borderSoft: "rgba(255, 255, 255, 0.24)",
-    wallpaper: require("../assets/wallpapers/initial-d.jpg"),
+    wallpaper: require("../assets/wallpapers/initial-d.webp"),
   },
   {
     id: "neo-tokyo",
@@ -123,7 +123,7 @@ export const ACCENT_THEMES: readonly AccentThemePreset[] = [
     gradientTop: "#2a1b25",
     tintSoft: "rgba(200, 155, 182, 0.18)",
     borderSoft: "rgba(200, 155, 182, 0.28)",
-    wallpaper: require("../assets/wallpapers/neo-tokyo.jpg"),
+    wallpaper: require("../assets/wallpapers/neo-tokyo.webp"),
   },
 ];
 

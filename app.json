@@ -24,6 +24,7 @@
       },
       "permissions": [
         "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.WAKE_LOCK",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
@@ -50,7 +51,14 @@
       ],
       "expo-font",
       "expo-asset",
-      "./plugins/withSpoPlayerWidgets"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite elegir una foto de perfil o banner para tu cuenta de SpoPlayer."
+        }
+      ],
+      "./plugins/withSpoPlayerWidgets",
+      "./plugins/withBuildOptimizations"
     ]
   }
 }

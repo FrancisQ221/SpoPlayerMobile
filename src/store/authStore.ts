@@ -7,6 +7,8 @@ import { usePlayerStore } from "@/store/playerStore";
 import { useSearchHistoryStore } from "@/store/searchHistoryStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { useStatsStore } from "@/store/statsStore";
+import { useOfflineStore } from "@/store/offlineStore";
+import { useLocalAudioStore } from "@/store/localAudioStore";
 import type { PublicUser, UpdateProfileInput } from "@/types/models";
 
 interface AuthState {
@@ -61,11 +63,16 @@ export const useAuthStore = create<AuthState>((set) => ({
         STORAGE_KEYS.SETTINGS,
         STORAGE_KEYS.SEARCH_HISTORY,
         STORAGE_KEYS.STATS,
+        STORAGE_KEYS.OFFLINE_TRACKS,
+        STORAGE_KEYS.SAVED_CATALOG,
+        STORAGE_KEYS.LOCAL_TRACKS,
       ]);
 
       useSettingsStore.getState().hydrate();
       useSearchHistoryStore.getState().hydrate();
       useStatsStore.getState().hydrate();
+      useOfflineStore.getState().hydrate();
+      useLocalAudioStore.getState().hydrate();
       useLibraryStore.getState().hydrate();
       usePlayerStore.getState().hydrate();
 

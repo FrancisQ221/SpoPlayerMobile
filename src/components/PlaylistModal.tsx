@@ -12,12 +12,13 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing } from "@/theme";
 import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeColors } from "@/store/settingsStore";
+import { useOfflineStore } from "@/store/offlineStore";
 import { getRadioTracks } from "@/services/innertube";
 import { navigateToSharedEntity } from "@/navigation/navigationRef";
 import { formatArtists } from "@/types/models";
@@ -35,6 +36,10 @@ export function PlaylistModal() {
   const closePlayerModal = usePlayerStore((s) => s.closePlayerModal);
   const playlists = useLibraryStore((s) => s.playlists);
   const isLiked = useLibraryStore((s) => (track ? s.likedIds.has(track.id) : false));
+  const isOffline = useOfflineStore((s) => (track ? Boolean(s.entries[track.id]) : false));
+  const isDownloading = useOfflineStore((s) => (track ? Boolean(s.downloadingIds[track.id]) : false));
+  const downloadTrack = useOfflineStore((s) => s.downloadTrack);
+  const removeOfflineTrack = useOfflineStore((s) => s.removeTrack);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const addTrackToPlaylist = useLibraryStore((s) => s.addTrackToPlaylist);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
@@ -217,6 +222,58 @@ export function PlaylistModal() {
                 </Text>
               </Pressable>
             ) : null}
+
+            <Pressable
+              style={styles.quickRow}
+              disabled={isDownloading}
+              onPress={() => {
+                const target = track;
+                if (isOffline) {
+                  removeOfflineTrack(target.id);
+                  close();
+                  return;
+                }
+                close();
+                void (async () => {
+                  const ok = await downloadTrack(target);
+                  if (!ok) {
+                    Alert.alert(
+                      "Sin descargar",
+                      "Puede que «Solo en Wi-Fi» esté activo o no haya conexión. ¿Deseas intentar con datos móviles?",
+                      [
+                        { text: "Cancelar", style: "cancel" },
+                        {
+                          text: "Usar datos",
+                          onPress: () => void downloadTrack(target, { allowCellular: true }),
+                        },
+                      ],
+                    );
+                  }
+                })();
+              }}
+            >
+              {isDownloading ? (
+                <ActivityIndicator size="small" color={c.accentPrimary} />
+              ) : (
+                <Ionicons
+                  name={isOffline ? "cloud-done" : "cloud-download-outline"}
+                  size={22}
+                  color={isOffline ? c.accentPrimary : c.textPrimary}
+                />
+              )}
+              <Text
+                style={[
+                  styles.quickText,
+                  { color: isOffline ? c.accentPrimary : c.textPrimary },
+                ]}
+              >
+                {isDownloading
+                  ? "Guardando en caché offline…"
+                  : isOffline
+                    ? "Quitar del caché offline"
+                    : "Guardar para escuchar offline"}
+              </Text>
+            </Pressable>
 
             <Pressable
               style={styles.quickRow}

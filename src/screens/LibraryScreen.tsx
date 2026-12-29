@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,12 +16,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { getListBottomPadding, radii, spacing } from "@/theme";
 import { useAuthStore } from "@/store/authStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
+import { formatBytes, useOfflineStore } from "@/store/offlineStore";
+import { useLocalAudioStore } from "@/store/localAudioStore";
 import { EmptyState } from "@/components/EmptyState";
 import { ImportPlaylistModal } from "@/components/ImportPlaylistModal";
 import { ThemeBackground } from "@/components/ThemeBackground";
@@ -33,6 +36,11 @@ export function LibraryScreen() {
   const user = useAuthStore((s) => s.user);
   const likes = useLibraryStore((s) => s.likes);
   const playlists = useLibraryStore((s) => s.playlists);
+  const savedCatalog = useLibraryStore((s) => s.savedCatalog);
+  const toggleSaveCatalog = useLibraryStore((s) => s.toggleSaveCatalog);
+  const offlineCount = useOfflineStore((s) => Object.keys(s.entries).length);
+  const offlineBytes = useOfflineStore((s) => s.totalBytes);
+  const localTracksCount = useLocalAudioStore((s) => s.tracks.length);
   const refresh = useLibraryStore((s) => s.refresh);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const updatePlaylist = useLibraryStore((s) => s.updatePlaylist);
@@ -351,6 +359,135 @@ export function LibraryScreen() {
             <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
           </Pressable>
 
+          {/* Caché Offline */}
+          <Pressable
+            style={({ pressed }) => [
+              styles.row,
+              {
+                backgroundColor: c.bgSurface,
+                borderColor: c.borderPrimary,
+              },
+              pressed && { backgroundColor: c.bgElevated },
+            ]}
+            onPress={() => navigation.navigate("Playlist", { kind: "offline" })}
+          >
+            <View
+              style={[
+                styles.cover,
+                {
+                  backgroundColor: c.bgToolboxActive,
+                  borderWidth: 1,
+                  borderColor: c.borderAccentSoft,
+                },
+              ]}
+            >
+              <Ionicons name="cloud-done" size={22} color={c.accentPrimary} />
+            </View>
+            <View style={styles.info}>
+              <Text style={[styles.rowTitle, { color: c.textPrimary }]}>
+                Caché Offline
+              </Text>
+              <Text style={[styles.rowSub, { color: c.textSecondary }]}>
+                {offlineCount} canci{offlineCount === 1 ? "ón" : "ones"} · {formatBytes(offlineBytes)} (sin MP3)
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
+          </Pressable>
+
+          {/* Música local del dispositivo */}
+          <Pressable
+            style={({ pressed }) => [
+              styles.row,
+              {
+                backgroundColor: c.bgSurface,
+                borderColor: c.borderPrimary,
+              },
+              pressed && { backgroundColor: c.bgElevated },
+            ]}
+            onPress={() => navigation.navigate("Playlist", { kind: "local" })}
+          >
+            <View
+              style={[
+                styles.cover,
+                {
+                  backgroundColor: c.bgToolboxActive,
+                  borderWidth: 1,
+                  borderColor: c.borderAccentSoft,
+                },
+              ]}
+            >
+              <Ionicons name="folder-open-outline" size={22} color={c.accentPrimary} />
+            </View>
+            <View style={styles.info}>
+              <Text style={[styles.rowTitle, { color: c.textPrimary }]}>
+                Música local
+              </Text>
+              <Text style={[styles.rowSub, { color: c.textSecondary }]}>
+                {localTracksCount} archivo{localTracksCount === 1 ? "" : "s"} de este teléfono
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
+          </Pressable>
+
+          {/* Saved albums & catalog playlists */}
+          {savedCatalog.map((item) => (
+            <Pressable
+              key={`${item.kind}:${item.id}`}
+              style={({ pressed }) => [
+                styles.row,
+                {
+                  backgroundColor: c.bgSurface,
+                  borderColor: c.borderPrimary,
+                },
+                pressed && { backgroundColor: c.bgElevated },
+              ]}
+              onPress={() =>
+                navigation.navigate("Playlist", {
+                  kind: item.kind,
+                  id: item.id,
+                  title: item.title,
+                })
+              }
+              onLongPress={() =>
+                Alert.alert("Quitar guardado", `¿Quitar "${item.title}" de tu Biblioteca?`, [
+                  { text: "Cancelar", style: "cancel" },
+                  {
+                    text: "Quitar",
+                    style: "destructive",
+                    onPress: () => toggleSaveCatalog(item),
+                  },
+                ])
+              }
+            >
+              {item.coverUrl ? (
+                <Image source={{ uri: item.coverUrl }} style={styles.cover} />
+              ) : (
+                <View
+                  style={[
+                    styles.cover,
+                    { backgroundColor: c.bgElevated, borderWidth: 1, borderColor: c.borderPrimary },
+                  ]}
+                >
+                  <Ionicons
+                    name={item.kind === "album" ? "disc-outline" : "albums-outline"}
+                    size={22}
+                    color={c.accentPrimary}
+                  />
+                </View>
+              )}
+              <View style={styles.info}>
+                <Text style={[styles.rowTitle, { color: c.textPrimary }]} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text style={[styles.rowSub, { color: c.textSecondary }]} numberOfLines={1}>
+                  {item.kind === "album" ? "Álbum guardado" : "Playlist guardada"}
+                  {item.subtitle ? ` · ${item.subtitle}` : ""}
+                </Text>
+              </View>
+              <Ionicons name="bookmark" size={16} color={c.accentPrimary} />
+            </Pressable>
+          ))}
+
           {/* User playlists */}
           {visiblePlaylists.map((pl) => {
             const isHidden = hiddenPlaylistIds.includes(pl.id);
@@ -375,22 +512,26 @@ export function LibraryScreen() {
                 }
                 onLongPress={() => openPlaylistActions(pl)}
               >
-                <View
-                  style={[
-                    styles.cover,
-                    {
-                      backgroundColor: c.bgToolboxActive,
-                      borderWidth: 1,
-                      borderColor: c.borderAccentSoft,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={isHidden ? "eye-off-outline" : "musical-notes"}
-                    size={22}
-                    color={c.accentPrimary}
-                  />
-                </View>
+                {pl.coverUrl ? (
+                  <Image source={{ uri: pl.coverUrl }} style={styles.cover} />
+                ) : (
+                  <View
+                    style={[
+                      styles.cover,
+                      {
+                        backgroundColor: c.bgToolboxActive,
+                        borderWidth: 1,
+                        borderColor: c.borderAccentSoft,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={isHidden ? "eye-off-outline" : "musical-notes"}
+                      size={22}
+                      color={c.accentPrimary}
+                    />
+                  </View>
+                )}
                 <View style={styles.info}>
                   <Text
                     style={[styles.rowTitle, { color: c.textPrimary }]}
