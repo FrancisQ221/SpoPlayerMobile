@@ -18,6 +18,7 @@ import type {
   LyricsSizePreset,
   LyricsViewMode,
   UiDensityPreset,
+  WidgetStylePreset,
 } from "@/types/models";
 
 export const EQUALIZER_BANDS = [
@@ -50,6 +51,7 @@ export interface PersistedSettings {
   lowPowerVisuals: boolean;
   showWallpaper: boolean;
   wallpaperOpacity: number;
+  widgetStyle: WidgetStylePreset;
   hapticsEnabled: boolean;
   homeShowShowcase: boolean;
   homeShowGlobalSections: boolean;
@@ -94,6 +96,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   lowPowerVisuals: false,
   showWallpaper: true,
   wallpaperOpacity: 0.42,
+  widgetStyle: "tinted",
   hapticsEnabled: true,
   homeShowShowcase: true,
   homeShowGlobalSections: true,
@@ -158,6 +161,7 @@ function persistSettings(state: SettingsState): void {
     lowPowerVisuals: state.lowPowerVisuals,
     showWallpaper: state.showWallpaper,
     wallpaperOpacity: state.wallpaperOpacity,
+    widgetStyle: state.widgetStyle,
     hapticsEnabled: state.hapticsEnabled,
     homeShowShowcase: state.homeShowShowcase,
     homeShowGlobalSections: state.homeShowGlobalSections,

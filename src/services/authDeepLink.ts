@@ -2,7 +2,7 @@ import { Alert, Linking } from "react-native";
 import { supabase } from "@/services/supabase";
 import { useAuthStore } from "@/store/authStore";
 import { usePlayerStore } from "@/store/playerStore";
-import { searchMusic } from "@/services/innertube";
+import { getRadioTracks, searchMusic } from "@/services/innertube";
 import { navigateToSharedEntity } from "@/navigation/navigationRef";
 
 let lastHandledUrl: string | null = null;
@@ -14,7 +14,46 @@ const ALBUM_ID_RE = /^MPRE[A-Za-z0-9_-]{4,64}$/;
 const TRACK_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function tryHandleEntityDeepLink(rawUrl: string): boolean {
-  const match = rawUrl.trim().match(/^spoplayer:\/\/(playlist|artist|album|track)\?(.*)$/i);
+  const trimmed = rawUrl.trim();
+  const widgetMatch = trimmed.match(/^spoplayer:\/\/widget\/(player|likes|playlists|radio)$/i);
+  if (widgetMatch) {
+    const dest = widgetMatch[1].toLowerCase();
+    if (dest === "player") {
+      if (usePlayerStore.getState().currentTrack) {
+        usePlayerStore.getState().openPlayerModal();
+      }
+      return true;
+    }
+    if (dest === "likes") {
+      navigateToSharedEntity({ type: "likes" });
+      return true;
+    }
+    if (dest === "playlists") {
+      navigateToSharedEntity({ type: "library_root" });
+      return true;
+    }
+    if (dest === "radio") {
+      const current = usePlayerStore.getState().currentTrack;
+      if (current) {
+        void (async () => {
+          try {
+            const radio = await getRadioTracks(current.id, 20);
+            usePlayerStore.getState().openPlayerModal();
+            await usePlayerStore.getState().playTrack(current, [current, ...radio], 0, {
+              context: `Radio · ${current.title}`,
+            });
+          } catch {
+            // Keep current state
+          }
+        })();
+      } else {
+        navigateToSharedEntity({ type: "library_root" });
+      }
+      return true;
+    }
+  }
+
+  const match = trimmed.match(/^spoplayer:\/\/(playlist|artist|album|track)\?(.*)$/i);
   if (!match) return false;
   const type = match[1].toLowerCase();
   const params = new URLSearchParams(match[2].split("#")[0]);

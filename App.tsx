@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useLibraryStore } from "@/store/libraryStore";
 import { useThemeColors } from "@/store/settingsStore";
 import { subscribeAuthDeepLinks } from "@/services/authDeepLink";
+import { initWidgetBridge } from "@/services/widgetBridge";
 import { flushPendingNavigation, navigationRef } from "@/navigation/navigationRef";
 import { LoginScreen } from "@/screens/LoginScreen";
 import { RootNavigator } from "@/navigation/RootNavigator";
@@ -40,6 +41,10 @@ function AppContent() {
 
   useEffect(() => {
     return subscribeAuthDeepLinks();
+  }, []);
+
+  useEffect(() => {
+    return initWidgetBridge();
   }, []);
 
   useEffect(() => {

@@ -180,6 +180,7 @@ export type LyricsSizePreset = "compact" | "normal" | "large";
 export type LyricsAlignPreset = "left" | "center";
 export type DarkTonePreset = "standard" | "oled" | "slate";
 export type UiDensityPreset = "comfortable" | "compact";
+export type WidgetStylePreset = "tinted" | "glass" | "oled";
 export type AccentThemeId =
   | "spoplayer"
   | "nocturne-vinyl"

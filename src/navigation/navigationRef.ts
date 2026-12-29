@@ -6,7 +6,9 @@ export const navigationRef = createNavigationContainerRef<RootTabParamList>();
 export type SharedEntityTarget =
   | { type: "playlist"; id: string; kind: "user" | "catalog" }
   | { type: "artist"; id: string }
-  | { type: "album"; id: string };
+  | { type: "album"; id: string }
+  | { type: "likes" }
+  | { type: "library_root" };
 
 let pendingTarget: SharedEntityTarget | null = null;
 
@@ -15,6 +17,19 @@ function dispatchTarget(target: SharedEntityTarget): void {
     navigationRef.navigate("Library", {
       screen: "Playlist",
       params: { kind: target.kind, id: target.id },
+    });
+    return;
+  }
+  if (target.type === "likes") {
+    navigationRef.navigate("Library", {
+      screen: "Playlist",
+      params: { kind: "likes" },
+    });
+    return;
+  }
+  if (target.type === "library_root") {
+    navigationRef.navigate("Library", {
+      screen: "LibraryMain",
     });
     return;
   }

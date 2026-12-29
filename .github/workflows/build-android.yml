@@ -125,6 +125,7 @@ jobs:
             - Sincronización en tiempo real de likes, playlists y perfil con SpoPlayer PC.
             - Compartir playlists (toggle **Pública / Privada**, `share_code` y enlaces `spoplayer://playlist?id=...`).
             - Importar playlists desde **Spotify**, **YouTube / YouTube Music**, **Deezer**, **Apple Music** y **SoundCloud**.
+            - 4 widgets nativos de Android (`4×1`, `4×2`, `2×2`, `4×3`) con **tinte dinámico extraído de la canción actual**.
             - Temas con wallpapers verticales (`Initial D`, `Neo Tokyo`, `Nebula`, `Cosmos`, `Nocturne Vinyl`).
           prerelease: true
           make_latest: "false"

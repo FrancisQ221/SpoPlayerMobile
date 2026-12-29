@@ -22,6 +22,7 @@ import { useLibraryStore } from "@/store/libraryStore";
 import { useSearchHistoryStore } from "@/store/searchHistoryStore";
 import { useStatsStore } from "@/store/statsStore";
 import { pingInnertube } from "@/services/innertube";
+import { applyWidgetStyle } from "@/services/widgetBridge";
 import { SUPABASE_URL } from "@/services/supabase";
 import { ThemeBackground } from "@/components/ThemeBackground";
 import type {
@@ -36,6 +37,7 @@ import type {
   LyricsSizePreset,
   LyricsViewMode,
   UiDensityPreset,
+  WidgetStylePreset,
 } from "@/types/models";
 
 type SettingsTab =
@@ -495,6 +497,21 @@ export function SettingsScreen() {
                 "Muestra recomendaciones globales en la pantalla de Inicio.",
                 s.homeShowGlobalSections,
                 (v) => s.patch({ homeShowGlobalSections: v }),
+              )}
+              <Text style={[styles.cardSubLabel, { color: c.textSecondary, marginTop: 6 }]}>
+                Estilo de widgets de Android
+              </Text>
+              <Text style={[styles.rowSub, { color: c.textTertiary, marginBottom: 4 }]}>
+                El tinte dinámico toma automáticamente el color de la portada de la canción actual.
+              </Text>
+              {chipRow<WidgetStylePreset>(
+                [
+                  { key: "tinted", label: "Tinte canción" },
+                  { key: "glass", label: "Glass" },
+                  { key: "oled", label: "OLED" },
+                ],
+                s.widgetStyle,
+                (v) => applyWidgetStyle(v),
               )}
             </View>
           </>
