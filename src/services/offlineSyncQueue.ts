@@ -93,6 +93,16 @@ export const offlineSyncQueue = {
     return ids;
   },
 
+  getPendingCreatedPlaylistIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const a of readQueueSync()) {
+      if (a.type === "CREATE_PLAYLIST" && a.payload.playlistId) {
+        ids.add(a.payload.playlistId);
+      }
+    }
+    return ids;
+  },
+
   async flush(handler: (action: OfflineAction) => Promise<boolean>): Promise<void> {
     if (flushing) return;
     flushing = true;

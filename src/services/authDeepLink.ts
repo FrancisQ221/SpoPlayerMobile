@@ -1,6 +1,8 @@
 import { Alert, Linking } from "react-native";
 import { supabase } from "@/services/supabase";
 import { useAuthStore } from "@/store/authStore";
+import { usePlayerStore } from "@/store/playerStore";
+import { searchMusic } from "@/services/innertube";
 import { navigateToSharedEntity } from "@/navigation/navigationRef";
 
 let lastHandledUrl: string | null = null;
@@ -9,9 +11,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SAFE_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const ARTIST_ID_RE = /^UC[A-Za-z0-9_-]{22}$/;
 const ALBUM_ID_RE = /^MPRE[A-Za-z0-9_-]{4,64}$/;
+const TRACK_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function tryHandleEntityDeepLink(rawUrl: string): boolean {
-  const match = rawUrl.trim().match(/^spoplayer:\/\/(playlist|artist|album)\?(.*)$/i);
+  const match = rawUrl.trim().match(/^spoplayer:\/\/(playlist|artist|album|track)\?(.*)$/i);
   if (!match) return false;
   const type = match[1].toLowerCase();
   const params = new URLSearchParams(match[2].split("#")[0]);
@@ -31,6 +34,35 @@ function tryHandleEntityDeepLink(rawUrl: string): boolean {
   }
   if (type === "album" && ALBUM_ID_RE.test(id)) {
     navigateToSharedEntity({ type: "album", id });
+    return true;
+  }
+  if (type === "track" && TRACK_ID_RE.test(id)) {
+    void (async () => {
+      try {
+        const results = await searchMusic(id, "track");
+        const found = results.find((r) => r.type === "track" && r.id === id);
+        if (found && found.type === "track") {
+          usePlayerStore.getState().openPlayerModal();
+          await usePlayerStore.getState().playTrack(found, [found], 0);
+        } else {
+          const fallback = {
+            id,
+            title: "Canción compartida",
+            artists: [{ id: "unknown", name: "YouTube Music" }],
+            durationMs: 0,
+            cover: {
+              url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+              width: 480,
+              height: 360,
+            },
+          };
+          usePlayerStore.getState().openPlayerModal();
+          await usePlayerStore.getState().playTrack(fallback, [fallback], 0);
+        }
+      } catch {
+        // Ignore playback errors from external deep link
+      }
+    })();
     return true;
   }
   return false;

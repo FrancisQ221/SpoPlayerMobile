@@ -509,9 +509,12 @@ export const supabaseBackend = {
         .map((row: any) => mapPlaylistRow(row, owner));
 
       const remoteIds = new Set(remoteItems.map((r) => r.id));
+      const pendingCreated = offlineSyncQueue.getPendingCreatedPlaylistIds();
       const merged = [
         ...remoteItems,
-        ...localItems.filter((l) => !remoteIds.has(l.id)),
+        ...localItems.filter(
+          (l) => !remoteIds.has(l.id) && pendingCreated.has(l.id),
+        ),
       ];
 
       setJsonDebounced(STORAGE_KEYS.PLAYLISTS, merged);

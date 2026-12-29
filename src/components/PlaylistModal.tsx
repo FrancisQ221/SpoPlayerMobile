@@ -5,6 +5,7 @@ import {
   FlatList,
   Modal,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +18,8 @@ import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeColors } from "@/store/settingsStore";
+import { getRadioTracks } from "@/services/innertube";
+import { navigateToSharedEntity } from "@/navigation/navigationRef";
 import { formatArtists } from "@/types/models";
 
 export function PlaylistModal() {
@@ -28,6 +31,8 @@ export function PlaylistModal() {
   const close = usePlayerStore((s) => s.closePlaylistModal);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const playNext = usePlayerStore((s) => s.playNext);
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const closePlayerModal = usePlayerStore((s) => s.closePlayerModal);
   const playlists = useLibraryStore((s) => s.playlists);
   const isLiked = useLibraryStore((s) => (track ? s.likedIds.has(track.id) : false));
   const toggleLike = useLibraryStore((s) => s.toggleLike);
@@ -153,6 +158,81 @@ export function PlaylistModal() {
               <Ionicons name="list" size={22} color={c.textPrimary} />
               <Text style={[styles.quickText, { color: c.textPrimary }]}>
                 Agregar a la cola
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.quickRow}
+              onPress={() => {
+                const target = track;
+                close();
+                void (async () => {
+                  try {
+                    const radio = await getRadioTracks(target.id, 20);
+                    await playTrack(target, [target, ...radio], 0, {
+                      context: `Radio · ${target.title}`,
+                    });
+                  } catch {
+                    Alert.alert("Radio", "No se pudo iniciar la radio para esta canción.");
+                  }
+                })();
+              }}
+            >
+              <Ionicons name="radio-outline" size={22} color={c.accentPrimary} />
+              <Text style={[styles.quickText, { color: c.textPrimary }]}>
+                Iniciar radio similar
+              </Text>
+            </Pressable>
+
+            {track.artists?.[0]?.id && track.artists[0].id !== "unknown" ? (
+              <Pressable
+                style={styles.quickRow}
+                onPress={() => {
+                  const artistId = track.artists[0].id;
+                  close();
+                  closePlayerModal();
+                  navigateToSharedEntity({ type: "artist", id: artistId });
+                }}
+              >
+                <Ionicons name="person-outline" size={22} color={c.textPrimary} />
+                <Text style={[styles.quickText, { color: c.textPrimary }]}>
+                  Ir a {track.artists[0].name}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {track.album?.id && /^MPRE/i.test(track.album.id) ? (
+              <Pressable
+                style={styles.quickRow}
+                onPress={() => {
+                  const albumId = track.album!.id;
+                  close();
+                  closePlayerModal();
+                  navigateToSharedEntity({ type: "album", id: albumId });
+                }}
+              >
+                <Ionicons name="disc-outline" size={22} color={c.textPrimary} />
+                <Text style={[styles.quickText, { color: c.textPrimary }]}>
+                  Ir al álbum
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              style={styles.quickRow}
+              onPress={() => {
+                const url = `spoplayer://track?id=${encodeURIComponent(track.id)}`;
+                const ytUrl = `https://music.youtube.com/watch?v=${encodeURIComponent(track.id)}`;
+                void Share.share({
+                  title: track.title,
+                  message: `${track.title} — ${formatArtists(track.artists)}\n${ytUrl}\n${url}`,
+                }).catch(() => {});
+                close();
+              }}
+            >
+              <Ionicons name="share-social-outline" size={22} color={c.textPrimary} />
+              <Text style={[styles.quickText, { color: c.textPrimary }]}>
+                Compartir canción
               </Text>
             </Pressable>
 

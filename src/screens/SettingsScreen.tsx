@@ -5,6 +5,7 @@ import {
   Image,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -17,6 +18,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { ACCENT_THEMES, getListBottomPadding, radii, spacing } from "@/theme";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { usePlayerStore } from "@/store/playerStore";
+import { useLibraryStore } from "@/store/libraryStore";
+import { useSearchHistoryStore } from "@/store/searchHistoryStore";
+import { useStatsStore } from "@/store/statsStore";
 import { pingInnertube } from "@/services/innertube";
 import { SUPABASE_URL } from "@/services/supabase";
 import { ThemeBackground } from "@/components/ThemeBackground";
@@ -597,7 +601,90 @@ export function SettingsScreen() {
               (v) => s.patch({ showHiddenInLibrary: v }),
             )}
             <Pressable
+              style={[styles.outlineBtn, { borderColor: c.accentPrimary }]}
+              onPress={() => {
+                const lib = useLibraryStore.getState();
+                const stats = useStatsStore.getState();
+                const backup = {
+                  exportedAt: new Date().toISOString(),
+                  app: "SpoPlayerMobile",
+                  likesCount: lib.likes.length,
+                  playlistsCount: lib.playlists.length,
+                  playsCount: stats.records.length,
+                  likes: lib.likes.map((t) => ({ id: t.id, title: t.title, artists: t.artists })),
+                  playlists: lib.playlists.map((p) => ({
+                    id: p.id,
+                    title: p.title,
+                    description: p.description,
+                    isPublic: p.isPublic,
+                    shareCode: p.shareCode,
+                  })),
+                  settings: {
+                    accentTheme: s.accentTheme,
+                    darkTone: s.darkTone,
+                    showWallpaper: s.showWallpaper,
+                    wallpaperOpacity: s.wallpaperOpacity,
+                    audioQuality: s.audioQuality,
+                    preferredCodec: s.preferredCodec,
+                    eqEnabled: s.eqEnabled,
+                    eqPreset: s.eqPreset,
+                    eqGains: s.eqGains,
+                  },
+                };
+                void Share.share({
+                  title: "Respaldo SpoPlayer",
+                  message: JSON.stringify(backup, null, 2),
+                }).catch(() => {});
+              }}
+            >
+              <Text style={{ color: c.accentPrimary, fontWeight: "700" }}>
+                Exportar respaldo JSON (likes, playlists y ajustes)
+              </Text>
+            </Pressable>
+            <Pressable
               style={[styles.outlineBtn, { borderColor: c.borderSecondary }]}
+              onPress={() =>
+                Alert.alert(
+                  "Limpiar historial de búsqueda",
+                  "¿Eliminar todas las búsquedas recientes guardadas en este dispositivo?",
+                  [
+                    { text: "Cancelar", style: "cancel" },
+                    {
+                      text: "Limpiar",
+                      style: "destructive",
+                      onPress: () => useSearchHistoryStore.getState().clearHistory(),
+                    },
+                  ],
+                )
+              }
+            >
+              <Text style={{ color: c.textPrimary, fontWeight: "700" }}>
+                Limpiar historial de búsqueda ({useSearchHistoryStore.getState().items.length})
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.outlineBtn, { borderColor: c.borderSecondary }]}
+              onPress={() =>
+                Alert.alert(
+                  "Limpiar estadísticas",
+                  "¿Borrar el historial local de Cápsula Musical en este dispositivo?",
+                  [
+                    { text: "Cancelar", style: "cancel" },
+                    {
+                      text: "Borrar",
+                      style: "destructive",
+                      onPress: () => useStatsStore.getState().clearStats(),
+                    },
+                  ],
+                )
+              }
+            >
+              <Text style={{ color: c.textPrimary, fontWeight: "700" }}>
+                Limpiar estadísticas locales ({useStatsStore.getState().records.length})
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.outlineBtn, { borderColor: c.accentDanger }]}
               onPress={() =>
                 Alert.alert(
                   "Restablecer ajustes",
@@ -609,7 +696,7 @@ export function SettingsScreen() {
                 )
               }
             >
-              <Text style={{ color: c.textPrimary, fontWeight: "700" }}>
+              <Text style={{ color: c.accentDanger, fontWeight: "700" }}>
                 Restablecer todos los ajustes
               </Text>
             </Pressable>

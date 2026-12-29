@@ -7,6 +7,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -22,6 +23,7 @@ import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { ZenVisualizer } from "@/components/ZenVisualizer";
 import { PlayerExtrasSheet, type ExtrasTab } from "@/components/PlayerExtrasSheet";
 import { ThemeBackground } from "@/components/ThemeBackground";
+import { navigateToSharedEntity } from "@/navigation/navigationRef";
 import { formatArtists, formatDuration } from "@/types/models";
 
 type PlayerTab = "player" | "lyrics" | "zen" | "queue";
@@ -269,10 +271,35 @@ export function PlayerScreen() {
                   <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={2}>
                     {currentTrack.title}
                   </Text>
-                  <Text style={[styles.artist, { color: c.textSecondary }]} numberOfLines={1}>
-                    {formatArtists(currentTrack.artists)}
-                  </Text>
+                  <Pressable
+                    disabled={!currentTrack.artists?.[0]?.id || currentTrack.artists[0].id === "unknown"}
+                    onPress={() => {
+                      const artistId = currentTrack.artists?.[0]?.id;
+                      if (!artistId || artistId === "unknown") return;
+                      close();
+                      navigateToSharedEntity({ type: "artist", id: artistId });
+                    }}
+                  >
+                    <Text style={[styles.artist, { color: c.textSecondary }]} numberOfLines={1}>
+                      {formatArtists(currentTrack.artists)}
+                    </Text>
+                  </Pressable>
                 </View>
+                <Pressable
+                  onPress={() => {
+                    const ytUrl = `https://music.youtube.com/watch?v=${encodeURIComponent(currentTrack.id)}`;
+                    void Share.share({
+                      title: currentTrack.title,
+                      message: `${currentTrack.title} — ${formatArtists(currentTrack.artists)}\n${ytUrl}\nspoplayer://track?id=${encodeURIComponent(currentTrack.id)}`,
+                    }).catch(() => {});
+                  }}
+                  hitSlop={10}
+                  style={{ marginRight: 12 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Compartir canción"
+                >
+                  <Ionicons name="share-social-outline" size={23} color={c.textSecondary} />
+                </Pressable>
                 <Pressable
                   onPress={() =>
                     void toggleLike(currentTrack).catch((e) =>
@@ -604,6 +631,28 @@ export function PlayerScreen() {
                       </Pressable>
                     </View>
                   ) : null}
+
+                  <Pressable
+                    onPress={() => {
+                      const body =
+                        lyrics.synced && lyrics.lines.length > 0
+                          ? lyrics.lines.map((l) => l.text).join("\n")
+                          : lyrics.plain || "";
+                      if (!body.trim()) return;
+                      void Share.share({
+                        title: `Letra — ${currentTrack.title}`,
+                        message: `${currentTrack.title} — ${formatArtists(currentTrack.artists)}\n\n${body}`,
+                      }).catch(() => {});
+                    }}
+                    style={[
+                      styles.offsetBtn,
+                      { backgroundColor: c.bgElevated, marginLeft: 4 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Compartir letra"
+                  >
+                    <Ionicons name="share-outline" size={15} color={c.textPrimary} />
+                  </Pressable>
                 </View>
               ) : null}
 

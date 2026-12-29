@@ -1,13 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -74,6 +78,11 @@ export function PlaylistScreen() {
     error: null,
   });
   const [sharing, setSharing] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"default" | "title" | "artist" | "duration">("default");
+  const [editVisible, setEditVisible] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
 
   useEffect(() => {
     if (params.kind === "likes" || !params.id) {
@@ -309,6 +318,59 @@ export function PlaylistScreen() {
     }).catch(() => {});
   };
 
+  const handleSaveEdit = async () => {
+    if (!params.id || !editTitle.trim()) return;
+    try {
+      await updatePlaylist(params.id, {
+        title: editTitle.trim(),
+        description: editDescription.trim() || null,
+      });
+      setLoaded((prev) =>
+        prev.key !== loadKey
+          ? prev
+          : {
+              ...prev,
+              title: editTitle.trim(),
+              subtitle:
+                editDescription.trim() || `${prev.tracks.length} canciones`,
+            },
+      );
+      setEditVisible(false);
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "No se pudo editar la playlist.",
+      );
+    }
+  };
+
+  const displayEntries = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    const entries = tracks.map((track, originalIndex) => ({ track, originalIndex }));
+    const filtered = q
+      ? entries.filter(
+          ({ track }) =>
+            track.title.toLowerCase().includes(q) ||
+            track.artists.some((a) => a.name.toLowerCase().includes(q)),
+        )
+      : entries;
+
+    if (sortBy === "title") {
+      return [...filtered].sort((a, b) => a.track.title.localeCompare(b.track.title));
+    }
+    if (sortBy === "artist") {
+      return [...filtered].sort((a, b) =>
+        (a.track.artists[0]?.name || "").localeCompare(b.track.artists[0]?.name || ""),
+      );
+    }
+    if (sortBy === "duration") {
+      return [...filtered].sort(
+        (a, b) => (b.track.durationMs || 0) - (a.track.durationMs || 0),
+      );
+    }
+    return filtered;
+  }, [tracks, filterQuery, sortBy]);
+
   return (
     <ThemeBackground variant="gradient">
       <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
@@ -322,18 +384,37 @@ export function PlaylistScreen() {
           >
             <Ionicons name="arrow-back" size={22} color={c.textPrimary} />
           </Pressable>
-          {!isLikes && params.id && !loading && !error ? (
-            <Pressable
-              onPress={handleSharePress}
-              hitSlop={10}
-              disabled={sharing}
-              style={[styles.backBtn, sharing && { opacity: 0.5 }]}
-              accessibilityRole="button"
-              accessibilityLabel="Compartir playlist"
-            >
-              <Ionicons name="share-social-outline" size={20} color={c.textPrimary} />
-            </Pressable>
-          ) : null}
+          <View style={styles.topBarRight}>
+            {isOwner && !loading && !error ? (
+              <Pressable
+                onPress={() => {
+                  setEditTitle(title);
+                  setEditDescription(
+                    loaded.subtitle.endsWith("canciones") ? "" : loaded.subtitle,
+                  );
+                  setEditVisible(true);
+                }}
+                hitSlop={10}
+                style={styles.backBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Editar playlist"
+              >
+                <Ionicons name="create-outline" size={20} color={c.textPrimary} />
+              </Pressable>
+            ) : null}
+            {!isLikes && params.id && !loading && !error ? (
+              <Pressable
+                onPress={handleSharePress}
+                hitSlop={10}
+                disabled={sharing}
+                style={[styles.backBtn, sharing && { opacity: 0.5 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Compartir playlist"
+              >
+                <Ionicons name="share-social-outline" size={20} color={c.textPrimary} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         {loading ? (
@@ -344,10 +425,11 @@ export function PlaylistScreen() {
           <EmptyState icon="alert-circle-outline" title="Error" subtitle={error} />
         ) : (
           <FlatList
-            data={tracks}
-            keyExtractor={(item, idx) => `${item.id}-${idx}`}
+            data={displayEntries}
+            keyExtractor={(entry) => `${entry.track.id}-${entry.originalIndex}`}
             contentContainerStyle={{ paddingBottom: bottomPadding }}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={styles.header}>
                 {params.kind === "likes" ? (
@@ -480,22 +562,91 @@ export function PlaylistScreen() {
                     </Text>
                   </Pressable>
                 </View>
+
+                {tracks.length > 0 ? (
+                  <View style={styles.filterWrap}>
+                    <View
+                      style={[
+                        styles.filterBox,
+                        { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
+                      ]}
+                    >
+                      <Ionicons name="search-outline" size={15} color={c.textTertiary} />
+                      <TextInput
+                        style={[styles.filterInput, { color: c.textPrimary }]}
+                        placeholder="Buscar en esta lista..."
+                        placeholderTextColor={c.textTertiary}
+                        value={filterQuery}
+                        onChangeText={setFilterQuery}
+                      />
+                      {filterQuery ? (
+                        <Pressable onPress={() => setFilterQuery("")} hitSlop={8}>
+                          <Ionicons name="close-circle" size={16} color={c.textTertiary} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    <View style={styles.sortRow}>
+                      {(
+                        [
+                          { key: "default", label: "Original" },
+                          { key: "title", label: "A → Z" },
+                          { key: "artist", label: "Artista" },
+                          { key: "duration", label: "Duración" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = sortBy === opt.key;
+                        return (
+                          <Pressable
+                            key={opt.key}
+                            onPress={() => setSortBy(opt.key)}
+                            style={[
+                              styles.sortChip,
+                              {
+                                backgroundColor: active ? c.bgToolboxActive : c.bgElevated,
+                                borderColor: active ? c.borderAccentSoft : c.borderPrimary,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.sortChipText,
+                                { color: active ? c.accentPrimary : c.textSecondary },
+                              ]}
+                            >
+                              {opt.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
               </View>
             }
             ListEmptyComponent={
               <EmptyState
-                icon="musical-notes-outline"
-                title="Lista vacía"
-                subtitle="Agrega canciones desde Buscar o Inicio."
+                icon={filterQuery ? "search-outline" : "musical-notes-outline"}
+                title={filterQuery ? "Sin resultados" : "Lista vacía"}
+                subtitle={
+                  filterQuery
+                    ? `No hay canciones que coincidan con "${filterQuery}".`
+                    : "Agrega canciones desde Buscar o Inicio."
+                }
               />
             }
-            renderItem={({ item, index }) => (
+            renderItem={({ item: { track: item, originalIndex }, index }) => (
               <TrackRow
                 track={item}
-                indexLabel={params.kind === "album" ? String(index + 1) : undefined}
+                indexLabel={params.kind === "album" ? String(originalIndex + 1) : undefined}
                 isActive={currentTrack?.id === item.id}
                 isLiked={likedIds.has(item.id)}
-                onPress={() => void playTrack(item, tracks, index)}
+                onPress={() =>
+                  void playTrack(
+                    item,
+                    displayEntries.map((e) => e.track),
+                    index,
+                  )
+                }
                 onToggleLike={() =>
                   void toggleLike(item).catch((e) =>
                     Alert.alert("Inicia sesión", e instanceof Error ? e.message : "Error"),
@@ -505,7 +656,7 @@ export function PlaylistScreen() {
                   params.kind === "user"
                     ? openPlaylistModal(item, {
                         removeLabel: "Quitar de esta playlist",
-                        onRemove: () => handleRemoveUserTrack(index),
+                        onRemove: () => handleRemoveUserTrack(originalIndex),
                       })
                     : openPlaylistModal(item)
                 }
@@ -513,6 +664,85 @@ export function PlaylistScreen() {
             )}
           />
         )}
+
+        <Modal
+          visible={editVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEditVisible(false)}
+        >
+          <KeyboardAvoidingView
+            style={styles.modalBackdrop}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+          >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setEditVisible(false)}
+            />
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: c.bgSurface, borderColor: c.borderPrimary },
+              ]}
+            >
+              <Text style={[styles.modalTitle, { color: c.textPrimary }]}>
+                Editar playlist
+              </Text>
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: c.bgElevated,
+                    borderColor: c.borderPrimary,
+                    color: c.textPrimary,
+                  },
+                ]}
+                placeholder="Nombre"
+                placeholderTextColor={c.textTertiary}
+                value={editTitle}
+                onChangeText={setEditTitle}
+                autoFocus
+              />
+              <TextInput
+                style={[
+                  styles.modalInput,
+                  {
+                    backgroundColor: c.bgElevated,
+                    borderColor: c.borderPrimary,
+                    color: c.textPrimary,
+                  },
+                ]}
+                placeholder="Descripción (opcional)"
+                placeholderTextColor={c.textTertiary}
+                value={editDescription}
+                onChangeText={setEditDescription}
+              />
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={styles.modalCancelBtn}
+                  onPress={() => setEditVisible(false)}
+                >
+                  <Text style={[styles.modalCancelText, { color: c.textSecondary }]}>
+                    Cancelar
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.modalSaveBtn,
+                    { backgroundColor: c.accentPrimary },
+                    !editTitle.trim() && { opacity: 0.45 },
+                  ]}
+                  disabled={!editTitle.trim()}
+                  onPress={() => void handleSaveEdit()}
+                >
+                  <Text style={[styles.modalSaveText, { color: c.btnPrimaryText }]}>
+                    Guardar
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
       </SafeAreaView>
     </ThemeBackground>
   );
@@ -525,6 +755,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: spacing.lg,
     paddingVertical: 8,
+  },
+  topBarRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   backBtn: {
     width: 40,
@@ -596,6 +831,89 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 14.5,
+    fontWeight: "800",
+  },
+  filterWrap: {
+    width: "100%",
+    gap: 8,
+    marginTop: 8,
+  },
+  filterBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radii.xl,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  filterInput: {
+    flex: 1,
+    fontSize: 13.5,
+    paddingVertical: 2,
+  },
+  sortRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    justifyContent: "center",
+  },
+  sortChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  sortChipText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.68)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.xxl,
+  },
+  modalCard: {
+    width: "100%",
+    borderRadius: 20,
+    padding: spacing.xl,
+    borderWidth: 1,
+    gap: 12,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: "800",
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: radii.xl,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 15,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 4,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  modalCancelText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalSaveBtn: {
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    borderRadius: radii.pill,
+  },
+  modalSaveText: {
+    fontSize: 14,
     fontWeight: "800",
   },
 });

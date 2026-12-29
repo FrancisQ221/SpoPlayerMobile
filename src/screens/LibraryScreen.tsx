@@ -35,6 +35,7 @@ export function LibraryScreen() {
   const playlists = useLibraryStore((s) => s.playlists);
   const refresh = useLibraryStore((s) => s.refresh);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
+  const updatePlaylist = useLibraryStore((s) => s.updatePlaylist);
   const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
 
@@ -45,6 +46,10 @@ export function LibraryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [createVisible, setCreateVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
+  const [query, setQuery] = useState("");
+  const [editingPlaylist, setEditingPlaylist] = useState<UserPlaylist | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
 
@@ -52,13 +57,17 @@ export function LibraryScreen() {
     void refresh();
   }, [user?.id, refresh]);
 
-  const visiblePlaylists = useMemo(
-    () =>
-      playlists.filter(
-        (pl) => showHiddenInLibrary || !hiddenPlaylistIds.includes(pl.id),
-      ),
-    [playlists, hiddenPlaylistIds, showHiddenInLibrary],
-  );
+  const visiblePlaylists = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return playlists.filter((pl) => {
+      if (!showHiddenInLibrary && hiddenPlaylistIds.includes(pl.id)) return false;
+      if (!q) return true;
+      return (
+        pl.title.toLowerCase().includes(q) ||
+        (pl.description || "").toLowerCase().includes(q)
+      );
+    });
+  }, [playlists, hiddenPlaylistIds, showHiddenInLibrary, query]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -82,10 +91,34 @@ export function LibraryScreen() {
     }
   };
 
+  const handleSaveEdit = async () => {
+    if (!editingPlaylist || !editTitle.trim()) return;
+    try {
+      await updatePlaylist(editingPlaylist.id, {
+        title: editTitle.trim(),
+        description: editDescription.trim() || null,
+      });
+      setEditingPlaylist(null);
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err instanceof Error ? err.message : "No se pudo editar la playlist.",
+      );
+    }
+  };
+
   const openPlaylistActions = (pl: UserPlaylist) => {
     const isHidden = hiddenPlaylistIds.includes(pl.id);
     Alert.alert(pl.title, "¿Qué deseas hacer con esta playlist?", [
       { text: "Cancelar", style: "cancel" },
+      {
+        text: "Editar nombre / descripción",
+        onPress: () => {
+          setEditingPlaylist(pl);
+          setEditTitle(pl.title);
+          setEditDescription(pl.description || "");
+        },
+      },
       {
         text: isHidden ? "Mostrar en Biblioteca" : "Ocultar de Inicio",
         onPress: () => toggleHiddenPlaylist(pl.id),
@@ -180,7 +213,30 @@ export function LibraryScreen() {
             />
           }
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
+          {playlists.length > 0 ? (
+            <View
+              style={[
+                styles.searchRow,
+                { backgroundColor: c.bgElevated, borderColor: c.borderPrimary },
+              ]}
+            >
+              <Ionicons name="search-outline" size={16} color={c.textTertiary} />
+              <TextInput
+                style={[styles.searchInput, { color: c.textPrimary }]}
+                placeholder="Filtrar playlists..."
+                placeholderTextColor={c.textTertiary}
+                value={query}
+                onChangeText={setQuery}
+              />
+              {query ? (
+                <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Ionicons name="close-circle" size={16} color={c.textTertiary} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
           {/* Favoritos */}
           <Pressable
             style={({ pressed }) => [
@@ -385,6 +441,85 @@ export function LibraryScreen() {
           })
         }
       />
+
+      <Modal
+        visible={Boolean(editingPlaylist)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingPlaylist(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setEditingPlaylist(null)}
+          />
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: c.bgSurface, borderColor: c.borderPrimary },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: c.textPrimary }]}>
+              Editar playlist
+            </Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: c.bgElevated,
+                  borderColor: c.borderPrimary,
+                  color: c.textPrimary,
+                },
+              ]}
+              placeholder="Nombre de la playlist"
+              placeholderTextColor={c.textTertiary}
+              value={editTitle}
+              onChangeText={setEditTitle}
+              autoFocus
+            />
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  backgroundColor: c.bgElevated,
+                  borderColor: c.borderPrimary,
+                  color: c.textPrimary,
+                },
+              ]}
+              placeholder="Descripción (opcional)"
+              placeholderTextColor={c.textTertiary}
+              value={editDescription}
+              onChangeText={setEditDescription}
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.cancelBtn}
+                onPress={() => setEditingPlaylist(null)}
+              >
+                <Text style={[styles.cancelText, { color: c.textSecondary }]}>
+                  Cancelar
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.saveBtn,
+                  { backgroundColor: c.accentPrimary },
+                  !editTitle.trim() && { opacity: 0.45 },
+                ]}
+                disabled={!editTitle.trim()}
+                onPress={() => void handleSaveEdit()}
+              >
+                <Text style={[styles.saveText, { color: c.btnPrimaryText }]}>
+                  Guardar
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
       </SafeAreaView>
     </ThemeBackground>
   );
@@ -424,6 +559,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: radii.xl,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 4,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    paddingVertical: 2,
   },
   addBtn: {
     width: 40,
