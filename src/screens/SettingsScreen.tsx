@@ -533,7 +533,7 @@ export function SettingsScreen() {
 
               {filteredGroups.length === 0 ? (
                 <Text style={[styles.rowSub, { color: c.textTertiary, textAlign: "center", paddingVertical: 24 }]}>
-                  No encontramos ajustes que coincidan con "{searchQuery}".
+                  No encontramos ajustes que coincidan con &ldquo;{searchQuery}&rdquo;.
                 </Text>
               ) : null}
             </>

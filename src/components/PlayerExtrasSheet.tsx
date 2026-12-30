@@ -66,7 +66,7 @@ export function PlayerExtrasSheet({
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<ExtrasTab>(initialTab);
   const [presetName, setPresetName] = useState("");
-  const [remainingText, setRemainingText] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const playbackRate = useSettingsStore((s) => s.playbackRate);
   const isPitchLinked = useSettingsStore((s) => s.isPitchLinked);
@@ -97,24 +97,20 @@ export function PlayerExtrasSheet({
   const toggleMute = usePlayerStore((s) => s.toggleMute);
 
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab, visible]);
-
-  useEffect(() => {
-    if (!visible || !sleepTimerEnd) {
-      setRemainingText("");
-      return;
-    }
-    const update = () => {
-      const diff = Math.max(0, sleepTimerEnd - Date.now());
-      const mins = Math.floor(diff / 60000);
-      const secs = Math.floor((diff % 60000) / 1000);
-      setRemainingText(`${mins}:${String(secs).padStart(2, "0")}`);
-    };
-    update();
-    const id = setInterval(update, 1000);
+    if (!visible || !sleepTimerEnd) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, [visible, sleepTimerEnd]);
+
+  const remainingText =
+    visible && sleepTimerEnd
+      ? (() => {
+          const diff = Math.max(0, sleepTimerEnd - nowMs);
+          const mins = Math.floor(diff / 60000);
+          const secs = Math.floor((diff % 60000) / 1000);
+          return `${mins}:${String(secs).padStart(2, "0")}`;
+        })()
+      : "";
 
   if (!visible) return null;
 

@@ -30,7 +30,9 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
@@ -58,6 +60,7 @@
         }
       ],
       "./plugins/withSpoPlayerWidgets",
+      "./plugins/withSpoPlayerMediaControls",
       "./plugins/withBuildOptimizations"
     ]
   }

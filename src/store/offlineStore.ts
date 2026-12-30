@@ -213,7 +213,7 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
     const finalFile = new File(dir, fileName);
 
     try {
-      const attemptDownload = async (skipCache: boolean) => {
+      const attemptDownload = async (skipCache: boolean, useQueryRange: boolean) => {
         const stream = await resolveAudioStream(track.id, {
           quality: audioQuality,
           preferredCodec,
@@ -228,9 +228,20 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
           }
         }
 
-        // Do not spoof a browser User-Agent; match native player behavior for YouTube CDN
-        await File.downloadFileAsync(stream.url, partFile, {
+        // YouTube CDN rejects plain GET requests (no Range) with HTTP 403 on many tracks.
+        // ExoPlayer succeeds because it always sends Range requests; match that behavior here.
+        let downloadUrl = stream.url;
+        let headers: Record<string, string> | undefined;
+        if (useQueryRange && stream.contentLength && stream.contentLength > 0) {
+          const sep = downloadUrl.includes("?") ? "&" : "?";
+          downloadUrl = `${downloadUrl}${sep}range=0-${stream.contentLength - 1}`;
+        } else {
+          headers = { Range: "bytes=0-" };
+        }
+
+        await File.downloadFileAsync(downloadUrl, partFile, {
           idempotent: true,
+          ...(headers ? { headers } : {}),
         });
 
         const downloadedSize = partFile.size ?? 0;
@@ -242,12 +253,12 @@ export const useOfflineStore = create<OfflineState>((set, get) => ({
 
       let result: { stream: Awaited<ReturnType<typeof resolveAudioStream>>; downloadedSize: number };
       try {
-        result = await attemptDownload(false);
+        result = await attemptDownload(false, false);
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-        // Retry once with a fresh stream URL if a cached/signed CDN URL expired or returned 403/410
+        // Retry once with a fresh URL and query-param &range=0-END if CDN returned 403/410/404 or incomplete
         if (/\b(403|410|404)\b|incompleto/i.test(msg)) {
-          result = await attemptDownload(true);
+          result = await attemptDownload(true, true);
         } else {
           throw firstErr;
         }

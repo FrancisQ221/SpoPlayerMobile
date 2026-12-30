@@ -132,8 +132,14 @@ function handleWidgetAction(action: string): void {
     case "play_pause":
       player.togglePlay();
       break;
+    case "play":
+      if (!player.isPlaying) player.togglePlay();
+      break;
+    case "pause":
+      if (player.isPlaying) player.togglePlay();
+      break;
     case "next":
-      void player.next();
+      void player.next(false);
       break;
     case "prev":
       void player.previous();

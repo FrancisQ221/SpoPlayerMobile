@@ -1,4 +1,3 @@
-/* eslint-disable no-bitwise */
 // Lightweight RFC 1321 pure JavaScript MD5 implementation for Last.fm API signatures
 
 function safeAdd(x: number, y: number): number {

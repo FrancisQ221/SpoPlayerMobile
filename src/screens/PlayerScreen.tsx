@@ -106,8 +106,8 @@ function PlayerScreenContent() {
   const activeAccent = artworkPalette?.accent ?? c.accentPrimary;
   const isVinylMode = accentTheme === "nocturne-vinyl";
 
-  const vinylSpin = useRef(new Animated.Value(0)).current;
-  const tonearmAnim = useRef(new Animated.Value(0)).current;
+  const [vinylSpin] = useState(() => new Animated.Value(0));
+  const [tonearmAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.timing(tonearmAnim, {

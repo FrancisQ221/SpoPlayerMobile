@@ -224,15 +224,19 @@ export function PlaylistScreen() {
           ? loaded.subtitle
           : "";
   const coverUrl = isVirtual ? null : loaded.key === loadKey ? loaded.coverUrl : null;
-  const tracks = isLikes
-    ? likes
-    : isOfflineView
-      ? offlineList
-      : isLocalView
-        ? localPlayableList
-        : loaded.key === loadKey
-          ? loaded.tracks
-          : [];
+  const tracks = useMemo(
+    () =>
+      isLikes
+        ? likes
+        : isOfflineView
+          ? offlineList
+          : isLocalView
+            ? localPlayableList
+            : loaded.key === loadKey
+              ? loaded.tracks
+              : [],
+    [isLikes, likes, isOfflineView, offlineList, isLocalView, localPlayableList, loaded, loadKey],
+  );
   const itemIdsByIndex =
     !isVirtual && loaded.key === loadKey ? loaded.itemIdsByIndex : [];
   const loading = !isVirtual && !hasInvalidId && loaded.key !== loadKey;

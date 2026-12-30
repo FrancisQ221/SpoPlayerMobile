@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -60,24 +60,14 @@ export function EditProfileModal({ visible, onClose }: EditProfileModalProps) {
   const user = useAuthStore((s) => s.user);
   const updateProfile = useAuthStore((s) => s.updateProfile);
 
-  const [displayName, setDisplayName] = useState("");
-  const [username, setUsername] = useState("");
-  const [bio, setBio] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState("");
-  const [bannerUrl, setBannerUrl] = useState("");
+  const [displayName, setDisplayName] = useState(user?.displayName || "");
+  const [username, setUsername] = useState(user?.username || "");
+  const [bio, setBio] = useState(user?.bio || "");
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || "");
+  const [bannerUrl, setBannerUrl] = useState(user?.bannerUrl || "");
   const [saving, setSaving] = useState(false);
   const [pickingAvatar, setPickingAvatar] = useState(false);
   const [pickingBanner, setPickingBanner] = useState(false);
-
-  useEffect(() => {
-    if (visible && user) {
-      setDisplayName(user.displayName || "");
-      setUsername(user.username || "");
-      setBio(user.bio || "");
-      setAvatarUrl(user.avatarUrl || "");
-      setBannerUrl(user.bannerUrl || "");
-    }
-  }, [visible, user]);
 
   const pickImage = async (target: "avatar" | "banner") => {
     const setBusy = target === "avatar" ? setPickingAvatar : setPickingBanner;

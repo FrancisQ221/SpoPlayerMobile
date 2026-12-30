@@ -25,10 +25,10 @@ export interface LoadAndPlayOptions {
 type StatusListener = (snapshot: PlaybackStatusSnapshot) => void;
 
 const LOCK_SCREEN_OPTIONS = {
-  showSeekForward: true,
-  showSeekBackward: true,
-  seekForwardIntervalSeconds: 10,
-  seekBackwardIntervalSeconds: 10,
+  showNextTrack: true,
+  showPreviousTrack: true,
+  showSeekForward: false,
+  showSeekBackward: false,
 };
 
 class NativeAudioEngine {
@@ -85,13 +85,37 @@ class NativeAudioEngine {
     });
   }
 
+  private lastMetadataKey = "";
+
+  private normalizeMetadata(metadata?: AudioMetadata): AudioMetadata | undefined {
+    if (!metadata) return undefined;
+    let artworkUrl = metadata.artworkUrl;
+    if (artworkUrl && /(?:googleusercontent\.com|yt3\.ggpht\.com)/i.test(artworkUrl)) {
+      const suffix = "=w256-h256-l85-rj";
+      if (/=w\d+-h\d+/.test(artworkUrl)) {
+        artworkUrl = artworkUrl.replace(/=w\d+-h\d+(?:-[a-zA-Z0-9_-]+)*/, suffix);
+      } else if (/=s\d+/.test(artworkUrl)) {
+        artworkUrl = artworkUrl.replace(/=s\d+(?:-[a-zA-Z0-9_-]+)*/, suffix);
+      } else {
+        artworkUrl = `${artworkUrl}${suffix}`;
+      }
+    }
+    return { ...metadata, artworkUrl };
+  }
+
   private syncLockScreen(player: AudioPlayer, metadata?: AudioMetadata): void {
+    const cleanMeta = this.normalizeMetadata(metadata);
+    const metaKey = cleanMeta
+      ? `${cleanMeta.title ?? ""}|${cleanMeta.artist ?? ""}|${cleanMeta.albumTitle ?? ""}|${cleanMeta.artworkUrl ?? ""}`
+      : "";
     try {
       if (!this.lockScreenActive) {
-        player.setActiveForLockScreen(true, metadata, LOCK_SCREEN_OPTIONS);
+        player.setActiveForLockScreen(true, cleanMeta, LOCK_SCREEN_OPTIONS);
         this.lockScreenActive = true;
-      } else if (metadata) {
-        player.updateLockScreenMetadata(metadata);
+        this.lastMetadataKey = metaKey;
+      } else if (cleanMeta && metaKey !== this.lastMetadataKey) {
+        player.updateLockScreenMetadata(cleanMeta);
+        this.lastMetadataKey = metaKey;
       }
     } catch {
       // Lock screen controls may be unavailable in some environments
@@ -175,8 +199,10 @@ class NativeAudioEngine {
 
   updateMetadata(metadata: AudioMetadata): void {
     if (!this.player || !this.lockScreenActive) return;
+    const cleanMeta = this.normalizeMetadata(metadata);
+    if (!cleanMeta) return;
     try {
-      this.player.updateLockScreenMetadata(metadata);
+      this.player.updateLockScreenMetadata(cleanMeta);
     } catch {
       // ignore
     }

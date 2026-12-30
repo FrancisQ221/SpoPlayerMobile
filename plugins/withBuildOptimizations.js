@@ -1,8 +1,17 @@
 const {
   withAndroidManifest,
   withAppBuildGradle,
+  withDangerousMod,
   withGradleProperties,
 } = require("expo/config-plugins");
+const fs = require("fs");
+const path = require("path");
+
+const PROGUARD_KEEP_BLOCK = `
+# SpoPlayer: keep MediaSession -> RN bridge callable via reflection under R8
+-keep class com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule { *; }
+-keep class com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule$Companion { *; }
+`;
 
 const GRADLE_PROPS_OVERRIDES = {
   "android.enableMinifyInReleaseBuilds": "true",
@@ -89,6 +98,25 @@ android.applicationVariants.all { variant ->
     cfg.modResults.contents = contents;
     return cfg;
   });
+
+  // 3. Keep widget/MediaSession reflection bridge intact under R8 minification
+  config = withDangerousMod(config, [
+    "android",
+    (cfg) => {
+      const proguardPath = path.join(
+        cfg.modRequest.platformProjectRoot,
+        "app",
+        "proguard-rules.pro",
+      );
+      if (fs.existsSync(proguardPath)) {
+        const current = fs.readFileSync(proguardPath, "utf8");
+        if (!current.includes("SpoPlayerWidgetsModule$Companion")) {
+          fs.writeFileSync(proguardPath, `${current.trimEnd()}\n${PROGUARD_KEEP_BLOCK}`, "utf8");
+        }
+      }
+      return cfg;
+    },
+  ]);
 
   return config;
 }

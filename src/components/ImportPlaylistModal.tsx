@@ -462,7 +462,7 @@ export function ImportPlaylistModal({
                   >
                     <View style={styles.headerRow}>
                       <Text style={[styles.reviewHeading, { color: c.accentPrimary, flex: 1 }]} numberOfLines={1}>
-                        Elige versión para "{reviewRaw.title}"
+                        Elige versión para &ldquo;{reviewRaw.title}&rdquo;
                       </Text>
                       <Pressable onPress={() => setReviewRaw(null)} hitSlop={8}>
                         <Ionicons name="close" size={18} color={c.textSecondary} />

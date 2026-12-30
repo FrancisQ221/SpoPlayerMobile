@@ -45,28 +45,25 @@ export function useArtworkPalette(
   coverUrl: string | undefined,
   enabled: boolean,
 ): ArtworkPalette | null {
-  const [palette, setPalette] = useState<ArtworkPalette | null>(() =>
-    coverUrl ? paletteCache.get(coverUrl) ?? null : null,
-  );
+  const [state, setState] = useState<{ url?: string; palette: ArtworkPalette | null }>(() => ({
+    url: coverUrl,
+    palette: coverUrl ? paletteCache.get(coverUrl) ?? null : null,
+  }));
 
   useEffect(() => {
-    if (!enabled || !coverUrl) {
-      setPalette(null);
-      return;
-    }
-    const cached = paletteCache.get(coverUrl);
-    if (cached) {
-      setPalette(cached);
-      return;
-    }
+    if (!enabled || !coverUrl) return;
+    if (paletteCache.has(coverUrl)) return;
     let active = true;
     void getArtworkPalette(coverUrl).then((res) => {
-      if (active) setPalette(res);
+      if (active) setState({ url: coverUrl, palette: res });
     });
     return () => {
       active = false;
     };
   }, [coverUrl, enabled]);
 
-  return enabled ? palette : null;
+  if (!enabled || !coverUrl) return null;
+  const cached = paletteCache.get(coverUrl);
+  if (cached) return cached;
+  return state.url === coverUrl ? state.palette : null;
 }
