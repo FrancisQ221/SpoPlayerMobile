@@ -35,6 +35,55 @@ import { ThemeBackground } from "@/components/ThemeBackground";
 import type { SharedStackNavigationProp, SharedStackParamList } from "@/navigation/types";
 import type { Track } from "@/types/models";
 
+function OfflineBatchButton({
+  allTracksOffline,
+  onPress,
+}: {
+  allTracksOffline: boolean;
+  onPress: () => void;
+}) {
+  const c = useThemeColors();
+  const offlineBatch = useOfflineStore((s) => s.batchProgress);
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={Boolean(offlineBatch)}
+      style={({ pressed }) => [
+        styles.visibilityPill,
+        {
+          backgroundColor: allTracksOffline ? c.bgToolboxActive : c.bgElevated,
+          borderColor: allTracksOffline ? c.borderAccentSoft : c.borderSecondary,
+          opacity: pressed ? 0.8 : offlineBatch ? 0.75 : 1,
+          marginTop: 6,
+        },
+      ]}
+    >
+      {offlineBatch ? (
+        <ActivityIndicator size="small" color={c.accentPrimary} />
+      ) : (
+        <Ionicons
+          name={allTracksOffline ? "cloud-done" : "cloud-download-outline"}
+          size={15}
+          color={allTracksOffline ? c.accentPrimary : c.textPrimary}
+        />
+      )}
+      <Text
+        style={[
+          styles.visibilityText,
+          { color: allTracksOffline ? c.accentPrimary : c.textPrimary },
+        ]}
+      >
+        {offlineBatch
+          ? `Guardando offline ${offlineBatch.completed}/${offlineBatch.total}…`
+          : allTracksOffline
+            ? "Disponible offline"
+            : "Guardar lista offline (sin MP3)"}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function PlaylistScreen() {
   const c = useThemeColors();
   const { width } = useWindowDimensions();
@@ -46,7 +95,6 @@ export function PlaylistScreen() {
   const likes = useLibraryStore((s) => s.likes);
   const likedIds = useLibraryStore((s) => s.likedIds);
   const offlineEntries = useOfflineStore((s) => s.entries);
-  const offlineBatch = useOfflineStore((s) => s.batchProgress);
   const downloadTracks = useOfflineStore((s) => s.downloadTracks);
   const removeOfflineTracks = useOfflineStore((s) => s.removeTracks);
   const offlineTotalBytes = useOfflineStore((s) => s.totalBytes);
@@ -250,7 +298,7 @@ export function PlaylistScreen() {
     tracks.length > 0 && tracks.every((t) => Boolean(offlineEntries[t.id]));
 
   const handleDownloadAllOffline = () => {
-    if (tracks.length === 0 || offlineBatch) return;
+    if (tracks.length === 0 || useOfflineStore.getState().batchProgress) return;
     if (allTracksOffline) {
       Alert.alert(
         "Quitar del caché offline",
@@ -803,45 +851,10 @@ export function PlaylistScreen() {
                 ) : null}
 
                 {tracks.length > 0 && !isOfflineView && !isLocalView ? (
-                  <Pressable
+                  <OfflineBatchButton
+                    allTracksOffline={allTracksOffline}
                     onPress={handleDownloadAllOffline}
-                    disabled={Boolean(offlineBatch)}
-                    style={({ pressed }) => [
-                      styles.visibilityPill,
-                      {
-                        backgroundColor: allTracksOffline
-                          ? c.bgToolboxActive
-                          : c.bgElevated,
-                        borderColor: allTracksOffline
-                          ? c.borderAccentSoft
-                          : c.borderSecondary,
-                        opacity: pressed ? 0.8 : 1,
-                        marginTop: 6,
-                      },
-                    ]}
-                  >
-                    {offlineBatch ? (
-                      <ActivityIndicator size="small" color={c.accentPrimary} />
-                    ) : (
-                      <Ionicons
-                        name={allTracksOffline ? "cloud-done" : "cloud-download-outline"}
-                        size={15}
-                        color={allTracksOffline ? c.accentPrimary : c.textPrimary}
-                      />
-                    )}
-                    <Text
-                      style={[
-                        styles.visibilityText,
-                        { color: allTracksOffline ? c.accentPrimary : c.textPrimary },
-                      ]}
-                    >
-                      {offlineBatch
-                        ? `Guardando offline ${offlineBatch.completed}/${offlineBatch.total}…`
-                        : allTracksOffline
-                          ? "Disponible offline"
-                          : "Guardar lista offline (sin MP3)"}
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
 
                 {tracks.length > 0 ? (

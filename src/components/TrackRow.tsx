@@ -1,9 +1,10 @@
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { radii, spacing } from "@/theme";
 import { useSettingsStore, useThemeColors } from "@/store/settingsStore";
 import { useOfflineStore } from "@/store/offlineStore";
+import { isLocalTrackId } from "@/store/localAudioStore";
 import { getOptimalArtworkUrl, isDataSaverActive } from "@/services/network";
 import { formatArtists, formatDuration, type Track } from "@/types/models";
 
@@ -31,10 +32,59 @@ function TrackRowComponent({
   const compactArtwork = useSettingsStore((s) => s.compactArtwork);
   const dataSaverMode = useSettingsStore((s) => s.dataSaverMode);
   const isOffline = useOfflineStore((s) => Boolean(s.entries[track.id]));
+  const isDownloading = useOfflineStore((s) => Boolean(s.downloadingIds[track.id]));
+  const isLocal = isLocalTrackId(track.id);
   const coverSize = compact ? 42 : 48;
   const thumbUri = compactArtwork
     ? getOptimalArtworkUrl(track.cover?.url, 128, isDataSaverActive(dataSaverMode))
     : track.cover?.url;
+
+  const handleDownloadPress = () => {
+    const store = useOfflineStore.getState();
+    if (isDownloading) return;
+    if (isOffline) {
+      Alert.alert(
+        "Quitar descarga",
+        `¿Eliminar «${track.title}» del caché offline?`,
+        [
+          { text: "Cancelar", style: "cancel" },
+          { text: "Quitar", style: "destructive", onPress: () => store.removeTrack(track.id) },
+        ],
+      );
+      return;
+    }
+    void store.downloadTrack(track).then((ok) => {
+      if (!ok) {
+        const reason = useOfflineStore.getState().lastError;
+        Alert.alert(
+          "Sin descargar",
+          reason
+            ? `${reason}\n\n¿Deseas intentar con datos móviles?`
+            : "¿Deseas intentar descargar usando datos móviles?",
+          [
+            { text: "Cancelar", style: "cancel" },
+            {
+              text: "Usar datos",
+              onPress: () => {
+                void useOfflineStore
+                  .getState()
+                  .downloadTrack(track, { allowCellular: true })
+                  .then((retryOk) => {
+                    if (!retryOk) {
+                      Alert.alert(
+                        "Error de descarga",
+                        useOfflineStore.getState().lastError ||
+                          "No se pudo guardar en caché offline.",
+                      );
+                    }
+                  });
+              },
+            },
+          ],
+        );
+      }
+    });
+  };
 
   return (
     <Pressable
@@ -142,6 +192,28 @@ function TrackRowComponent({
       </View>
 
       <View style={styles.actions}>
+        {!isLocal ? (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              handleDownloadPress();
+            }}
+            hitSlop={6}
+            style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel={isOffline ? "Descargada offline" : "Descargar offline"}
+          >
+            {isDownloading ? (
+              <ActivityIndicator size="small" color={c.accentPrimary} />
+            ) : (
+              <Ionicons
+                name={isOffline ? "cloud-done" : "cloud-download-outline"}
+                size={18}
+                color={isOffline ? c.accentPrimary : c.textTertiary}
+              />
+            )}
+          </Pressable>
+        ) : null}
         {onToggleLike ? (
           <Pressable
             onPress={(e) => {
@@ -246,12 +318,12 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 0,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
   },

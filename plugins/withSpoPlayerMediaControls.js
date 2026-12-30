@@ -2,8 +2,8 @@ const { withDangerousMod } = require("expo/config-plugins");
 const fs = require("fs");
 const path = require("path");
 
-const MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V2";
-const PREV_MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V1";
+const MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V3";
+const PREV_MARKERS = ["// SPOPLAYER_MEDIA_CONTROLS_V2", "// SPOPLAYER_MEDIA_CONTROLS_V1"];
 
 function patchCallbackFile(filePath) {
   if (!fs.existsSync(filePath)) return false;
@@ -142,14 +142,72 @@ class AudioMediaSessionCallback(
   return true;
 }
 
+const CUSTOM_LAYOUT_REPLACEMENT = `  private fun updateSessionCustomLayout(isPlaying: Boolean) {
+    val session = mediaSession ?: return
+    val mediaButtons = mutableListOf<CommandButton>()
+
+    // Use native Player.COMMAND_* (NOT custom SessionCommand) and clear mediaButtonPreferences
+    // so Media3 1.9.1 NEVER strips ACTION_SKIP_TO_PREVIOUS (16L) or ACTION_SKIP_TO_NEXT (32L)
+    // from PlaybackStateCompat.actions used by Bluetooth, speakers, and Dynamic Island.
+    if (currentOptions?.showPreviousTrack != false) {
+      mediaButtons.add(
+        CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+          .setDisplayName("Previous Track")
+          .setEnabled(true)
+          .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+          .setSlots(CommandButton.SLOT_BACK)
+          .build()
+      )
+    }
+
+    mediaButtons.add(
+      CommandButton.Builder(
+        if (isPlaying) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY
+      )
+        .setDisplayName(if (isPlaying) "Pause" else "Play")
+        .setEnabled(true)
+        .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+        .setSlots(CommandButton.SLOT_CENTRAL)
+        .build()
+    )
+
+    if (currentOptions?.showNextTrack != false) {
+      mediaButtons.add(
+        CommandButton.Builder(CommandButton.ICON_NEXT)
+          .setDisplayName("Next Track")
+          .setEnabled(true)
+          .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+          .setSlots(CommandButton.SLOT_FORWARD)
+          .build()
+      )
+    }
+
+    session.setCustomLayout(mediaButtons)
+    // CRITICAL: Keep mediaButtonPreferences EMPTY so MediaSessionLegacyStub does NOT mask
+    // actions &= ~16L (PREVIOUS) or actions &= ~32L (NEXT) in PlaybackStateCompat.
+    session.setMediaButtonPreferences(emptyList())
+  }`;
+
+function replaceCustomLayoutFn(content) {
+  const start = content.indexOf("  private fun updateSessionCustomLayout(isPlaying: Boolean) {");
+  if (start === -1) return content;
+  const endMarker = "  private fun postOrStartForegroundNotification(";
+  const end = content.indexOf(endMarker, start);
+  if (end === -1) return content;
+  return `${content.slice(0, start)}${CUSTOM_LAYOUT_REPLACEMENT}\n\n${content.slice(end)}`;
+}
+
 function patchServiceFile(filePath) {
   if (!fs.existsSync(filePath)) return false;
   let content = fs.readFileSync(filePath, "utf8");
   if (content.includes(MARKER)) return true;
 
-  // Upgrade cleanly if an earlier V1 marker was applied locally
-  if (content.includes(PREV_MARKER)) {
-    content = content.replace(PREV_MARKER, MARKER);
+  // Upgrade cleanly if an earlier V1/V2 marker was applied locally
+  if (PREV_MARKERS.some((m) => content.includes(m))) {
+    for (const m of PREV_MARKERS) {
+      content = content.replace(m, MARKER);
+    }
+    content = replaceCustomLayoutFn(content);
     if (!content.includes("override fun isCommandAvailable(command: Int): Boolean")) {
       content = content.replace(
         "override fun hasNextMediaItem(): Boolean = true",
@@ -166,43 +224,6 @@ function patchServiceFile(filePath) {
       }
       override fun getMaxSeekToPreviousPosition(): Long = 0L
       override fun hasNextMediaItem(): Boolean = true`,
-      );
-    }
-    if (!content.includes('android.util.Log.i("SpoPlayerMedia"')) {
-      content = content.replace(
-        `  private fun emitToSpoPlayer(action: String): Boolean {
-    return try {
-      val cls = Class.forName("com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule")
-      val companionField = cls.getDeclaredField("Companion")
-      val companion = companionField.get(null)
-      val method = companion.javaClass.getMethod("emitAction", String::class.java)
-      (method.invoke(companion, action) as? Boolean) == true
-    } catch (_: Throwable) {
-      false
-    }
-  }`,
-        `  private fun emitToSpoPlayer(action: String): Boolean {
-    return try {
-      val cls = Class.forName("com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule")
-      val staticMethod = try {
-        cls.getMethod("emitAction", String::class.java)
-      } catch (_: NoSuchMethodException) {
-        null
-      }
-      val ok = if (staticMethod != null) {
-        (staticMethod.invoke(null, action) as? Boolean) == true
-      } else {
-        val companion = cls.getDeclaredField("Companion").get(null)
-        val method = companion.javaClass.getMethod("emitAction", String::class.java)
-        (method.invoke(companion, action) as? Boolean) == true
-      }
-      android.util.Log.i("SpoPlayerMedia", "emitToSpoPlayer($action) -> $ok")
-      ok
-    } catch (t: Throwable) {
-      android.util.Log.w("SpoPlayerMedia", "emitToSpoPlayer($action) failed: \${t.javaClass.simpleName}: \${t.message}")
-      false
-    }
-  }`,
       );
     }
     fs.writeFileSync(filePath, content, "utf8");
@@ -313,15 +334,8 @@ function patchServiceFile(filePath) {
           .build()`,
   );
 
-  // 6. Always show Previous / Play-Pause / Next in custom layout + lock screen (never stuck on -10/+10)
-  content = content.replace(
-    "if (currentOptions?.showPreviousTrack == true && playable?.supportsPreviousTrack == true) {",
-    "if (currentOptions?.showPreviousTrack != false) {",
-  );
-  content = content.replace(
-    "if (currentOptions?.showNextTrack == true && playable?.supportsNextTrack == true) {",
-    "if (currentOptions?.showNextTrack != false) {",
-  );
+  // 6. Always show Previous / Play-Pause / Next with native Player.COMMAND_* (no mediaButtonPreferences mask!)
+  content = replaceCustomLayoutFn(content);
   content = content.replace(
     "if (currentOptions?.showPreviousTrack == true && currentPlayable?.supportsPreviousTrack == true) {",
     "if (currentOptions?.showPreviousTrack != false) {",
