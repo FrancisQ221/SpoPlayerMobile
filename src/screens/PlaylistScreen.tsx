@@ -549,11 +549,14 @@ export function PlaylistScreen() {
           <Pressable
             onPress={() => navigation.goBack()}
             hitSlop={10}
-            style={styles.backBtn}
+            style={[
+              styles.backBtn,
+              { backgroundColor: "rgba(0,0,0,0.34)", borderColor: c.borderPrimary, borderWidth: 1 },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <Ionicons name="arrow-back" size={22} color={c.textPrimary} />
+            <Ionicons name="arrow-back" size={20} color={c.textPrimary} />
           </Pressable>
           <View style={styles.topBarRight}>
             {(params.kind === "album" || params.kind === "catalog") &&
@@ -637,7 +640,17 @@ export function PlaylistScreen() {
                     end={{ x: 1, y: 1 }}
                     style={[
                       styles.bigCover,
-                      { width: coverSize, height: coverSize },
+                      {
+                        width: coverSize,
+                        height: coverSize,
+                        borderWidth: 1,
+                        borderColor: c.borderAccentSoft,
+                        shadowColor: c.accentPrimary,
+                        shadowOpacity: 0.32,
+                        shadowRadius: 20,
+                        shadowOffset: { width: 0, height: 10 },
+                        elevation: 10,
+                      },
                     ]}
                   >
                     <Ionicons
@@ -661,6 +674,8 @@ export function PlaylistScreen() {
                         width: coverSize,
                         height: coverSize,
                         backgroundColor: c.bgElevated,
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.12)",
                       },
                     ]}
                   />

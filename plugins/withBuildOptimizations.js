@@ -11,6 +11,8 @@ const PROGUARD_KEEP_BLOCK = `
 # SpoPlayer: keep MediaSession -> RN bridge callable via reflection under R8
 -keep class com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule { *; }
 -keep class com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule$Companion { *; }
+-keepclassmembers class expo.modules.audio.service.AudioControlsService { *; }
+-keepclassmembers class expo.modules.audio.service.AudioMediaSessionCallback { *; }
 `;
 
 const GRADLE_PROPS_OVERRIDES = {
@@ -110,8 +112,12 @@ android.applicationVariants.all { variant ->
       );
       if (fs.existsSync(proguardPath)) {
         const current = fs.readFileSync(proguardPath, "utf8");
-        if (!current.includes("SpoPlayerWidgetsModule$Companion")) {
-          fs.writeFileSync(proguardPath, `${current.trimEnd()}\n${PROGUARD_KEEP_BLOCK}`, "utf8");
+        if (!current.includes("AudioMediaSessionCallback")) {
+          const cleaned = current.replace(
+            /# SpoPlayer: keep MediaSession -> RN bridge[\s\S]*?(?=\n#|\s*$)/,
+            "",
+          );
+          fs.writeFileSync(proguardPath, `${cleaned.trimEnd()}\n${PROGUARD_KEEP_BLOCK}`, "utf8");
         }
       }
       return cfg;

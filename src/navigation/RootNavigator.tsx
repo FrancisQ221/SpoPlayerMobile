@@ -107,12 +107,15 @@ export function RootNavigator() {
             height: tabBarHeight,
             paddingTop: 6,
             paddingBottom: Math.max(8, insets.bottom),
+            elevation: 8,
           },
           tabBarActiveTintColor: c.accentPrimary,
           tabBarInactiveTintColor: c.textTertiary,
           tabBarLabelStyle: {
-            fontSize: 11,
+            fontSize: 10.5,
             fontWeight: "700",
+            letterSpacing: 0.15,
+            marginTop: 2,
           },
           tabBarIcon: ({ focused, color, size }) => {
             let iconName: keyof typeof Ionicons.glyphMap = "home";
@@ -125,7 +128,20 @@ export function RootNavigator() {
             } else if (route.name === "Profile") {
               iconName = focused ? "person" : "person-outline";
             }
-            return <Ionicons name={iconName} size={size} color={color} />;
+            return (
+              <View
+                style={{
+                  minWidth: 50,
+                  height: 28,
+                  borderRadius: 14,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: focused ? c.bgToolboxActive : "transparent",
+                }}
+              >
+                <Ionicons name={iconName} size={focused ? size - 1 : size - 2} color={color} />
+              </View>
+            );
           },
         })}
       >

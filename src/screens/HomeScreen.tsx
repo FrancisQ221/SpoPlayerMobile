@@ -49,8 +49,8 @@ interface CachedHomeDiscovery {
 }
 
 type QuickItem =
-  | { key: "likes"; title: string; onPress: () => void; isLikes: true }
-  | { key: string; title: string; onPress: () => void; isLikes: false };
+  | { key: "likes"; title: string; onPress: () => void; isLikes: true; coverUrl?: string }
+  | { key: string; title: string; onPress: () => void; isLikes: false; coverUrl?: string };
 
 export function HomeScreen() {
   const c = useThemeColors();
@@ -190,6 +190,7 @@ export function HomeScreen() {
       ...visiblePlaylists.slice(0, 3).map((pl) => ({
         key: pl.id,
         title: pl.title,
+        coverUrl: pl.coverUrl ?? undefined,
         isLikes: false as const,
         onPress: () =>
           navigation.navigate("Playlist", {
@@ -371,9 +372,9 @@ export function HomeScreen() {
                       styles.quickCard,
                       {
                         backgroundColor: c.bgElevated,
-                        borderColor: c.borderPrimary,
+                        borderColor: item.isLikes ? c.borderAccentSoft : c.borderPrimary,
                       },
-                      pressed && { opacity: 0.78 },
+                      pressed && { opacity: 0.78, transform: [{ scale: 0.985 }] },
                     ]}
                     onPress={item.onPress}
                   >
@@ -386,6 +387,11 @@ export function HomeScreen() {
                       >
                         <Ionicons name="heart" size={19} color={c.btnPrimaryText} />
                       </LinearGradient>
+                    ) : item.coverUrl ? (
+                      <Image
+                        source={{ uri: optArt(item.coverUrl, 120) }}
+                        style={styles.quickIcon}
+                      />
                     ) : (
                       <View
                         style={[

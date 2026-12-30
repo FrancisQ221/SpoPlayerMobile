@@ -136,6 +136,7 @@ let sleepTimerInterval: ReturnType<typeof setInterval> | null = null;
 let sleepBaseVolume: number | null = null;
 let crossfadeTriggeredSessionId = -1;
 let lastPersistedPosBucket = -1;
+let lastPreviousPressAt = 0;
 
 function hapticLight(): void {
   if (!useSettingsStore.getState().hapticsEnabled) return;
@@ -791,7 +792,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
-      if (queue.length === 0) return;
+      if (queue.length <= 1) {
+        // Auto-expand single-track queue with radio so Next always skips to another song
+        try {
+          const radio = await getRadioTracks(currentTrack.id, 18);
+          if (radio.length > 0) {
+            const expanded = [currentTrack, ...radio];
+            set({ queue: expanded, currentIndex: 0, playbackContext: "Radio similar" });
+            await get().playTrack(radio[0], expanded, 1);
+            return;
+          }
+        } catch {
+          // fall through to existing fallback
+        }
+        if (queue.length === 0) return;
+      }
 
       let nextIndex = pickNextTrackIndex(get());
       if (nextIndex < 0) {
@@ -810,19 +825,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     previous: async () => {
-      const { queue, currentIndex, positionMs, currentTrack } = get();
+      const { queue, currentIndex, positionMs, currentTrack, recentTracks } = get();
       if (!currentTrack) return;
       hapticLight();
-      if (positionMs > 3000 || queue.length <= 1) {
+
+      const now = Date.now();
+      const isDoubleTap = now - lastPreviousPressAt < 4000;
+      lastPreviousPressAt = now;
+
+      // Single tap after 5s restarts current track; pressing again within 4s
+      // (or tapping when <= 5s) always jumps straight to the previous song.
+      if (positionMs > 5000 && !isDoubleTap) {
         await audioEngine.seekTo(0);
         set({ positionMs: 0 });
         return;
       }
-      const prevIndex = currentIndex <= 0 ? queue.length - 1 : currentIndex - 1;
-      const prevTrack = queue[prevIndex];
-      if (prevTrack) {
-        await get().playTrack(prevTrack, queue, prevIndex);
+
+      if (queue.length > 1) {
+        const prevIndex = currentIndex <= 0 ? queue.length - 1 : currentIndex - 1;
+        const prevTrack = queue[prevIndex];
+        if (prevTrack) {
+          lastPreviousPressAt = 0;
+          await get().playTrack(prevTrack, queue, prevIndex);
+          return;
+        }
       }
+
+      // Single-track queue fallback: play the previous track from listening history
+      const prevRecent = recentTracks.find((t) => t.id !== currentTrack.id);
+      if (prevRecent) {
+        lastPreviousPressAt = 0;
+        await get().playTrack(prevRecent, [prevRecent, currentTrack], 0);
+        return;
+      }
+
+      await audioEngine.seekTo(0);
+      set({ positionMs: 0 });
     },
 
     seekTo: async (ms) => {

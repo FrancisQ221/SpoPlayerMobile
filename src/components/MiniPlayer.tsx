@@ -1,7 +1,8 @@
 import React from "react";
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { layout, radii } from "@/theme";
+import { useLibraryStore } from "@/store/libraryStore";
 import { usePlayerStore } from "@/store/playerStore";
 import { useThemeColors, useSettingsStore } from "@/store/settingsStore";
 import { useArtworkPalette } from "@/services/palette";
@@ -31,6 +32,10 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const next = usePlayerStore((s) => s.next);
   const openPlayerModal = usePlayerStore((s) => s.openPlayerModal);
+  const isLiked = useLibraryStore((s) =>
+    currentTrack ? s.likedIds.has(currentTrack.id) : false,
+  );
+  const toggleLike = useLibraryStore((s) => s.toggleLike);
 
   if (!currentTrack) return null;
 
@@ -40,12 +45,14 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
   return (
     <Pressable
       onPress={openPlayerModal}
-      style={[
+      style={({ pressed }) => [
         styles.wrapper,
         {
           bottom: bottomOffset + layout.miniPlayerGap,
-          backgroundColor: palette ? palette.darkBg : c.bgGlass,
-          borderColor: palette ? `${palette.accent}55` : c.borderSecondary,
+          backgroundColor: palette ? `${palette.darkBg}F2` : c.bgGlass,
+          borderColor: palette ? `${palette.accent}66` : c.borderSecondary,
+          shadowColor: palette ? palette.accent : "#000",
+          opacity: pressed ? 0.94 : 1,
         },
       ]}
     >
@@ -53,11 +60,26 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
         {thumbUri ? (
           <Image
             source={{ uri: thumbUri }}
-            style={[styles.cover, { backgroundColor: c.bgPanel }]}
+            style={[
+              styles.cover,
+              {
+                backgroundColor: c.bgPanel,
+                borderColor: palette ? `${palette.accent}44` : "rgba(255,255,255,0.08)",
+              },
+            ]}
           />
         ) : (
-          <View style={[styles.cover, styles.coverFallback, { backgroundColor: c.bgPanel }]}>
-            <Ionicons name="musical-note" size={18} color={c.accentPrimary} />
+          <View
+            style={[
+              styles.cover,
+              styles.coverFallback,
+              {
+                backgroundColor: c.bgPanel,
+                borderColor: "rgba(255,255,255,0.08)",
+              },
+            ]}
+          >
+            <Ionicons name="musical-note" size={18} color={accent} />
           </View>
         )}
 
@@ -74,10 +96,31 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
+              void toggleLike(currentTrack).catch((err) =>
+                Alert.alert("Inicia sesión", err instanceof Error ? err.message : "Error"),
+              );
+            }}
+            hitSlop={8}
+            style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel={isLiked ? "Quitar de favoritos" : "Agregar a favoritos"}
+          >
+            <Ionicons
+              name={isLiked ? "heart" : "heart-outline"}
+              size={19}
+              color={isLiked ? accent : c.textSecondary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
               togglePlay();
             }}
-            hitSlop={10}
+            hitSlop={8}
             style={[styles.playBtn, { backgroundColor: accent }]}
+            accessibilityRole="button"
+            accessibilityLabel={isPlaying ? "Pausar" : "Reproducir"}
           >
             {isLoading || isBuffering ? (
               <ActivityIndicator size="small" color={c.btnPrimaryText} />
@@ -96,10 +139,12 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
               e.stopPropagation();
               void next(false);
             }}
-            hitSlop={10}
-            style={styles.nextBtn}
+            hitSlop={8}
+            style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Siguiente canción"
           >
-            <Ionicons name="play-skip-forward" size={20} color={c.textPrimary} />
+            <Ionicons name="play-skip-forward" size={19} color={c.textPrimary} />
           </Pressable>
         </View>
       </View>
@@ -108,7 +153,7 @@ export function MiniPlayer({ bottomOffset }: MiniPlayerProps) {
         <View
           style={[
             styles.progressFill,
-            { width: `${progress * 100}%`, backgroundColor: c.accentPrimary },
+            { width: `${progress * 100}%`, backgroundColor: accent },
           ]}
         />
       </View>
@@ -121,14 +166,13 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 10,
     right: 10,
-    borderRadius: radii.xxl,
+    borderRadius: 18,
     borderWidth: 1,
     overflow: "hidden",
-    shadowColor: "#000",
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
     shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    elevation: 12,
   },
   content: {
     flexDirection: "row",
@@ -139,9 +183,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   cover: {
-    width: 44,
-    height: 44,
+    width: 45,
+    height: 45,
     borderRadius: radii.lg,
+    borderWidth: 1,
   },
   coverFallback: {
     alignItems: "center",
@@ -154,6 +199,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 14,
     fontWeight: "700",
+    letterSpacing: -0.1,
   },
   artist: {
     fontSize: 12,
@@ -161,7 +207,14 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
   playBtn: {
     width: 36,
@@ -170,16 +223,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  nextBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: radii.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   progressTrack: {
     height: 2.5,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(255,255,255,0.10)",
   },
   progressFill: {
     height: "100%",

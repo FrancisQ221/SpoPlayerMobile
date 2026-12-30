@@ -2,7 +2,8 @@ const { withDangerousMod } = require("expo/config-plugins");
 const fs = require("fs");
 const path = require("path");
 
-const MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V1";
+const MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V2";
+const PREV_MARKER = "// SPOPLAYER_MEDIA_CONTROLS_V1";
 
 function patchCallbackFile(filePath) {
   if (!fs.existsSync(filePath)) return false;
@@ -14,6 +15,7 @@ package expo.modules.audio.service
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
@@ -72,24 +74,29 @@ class AudioMediaSessionCallback(
       if (keyEvent != null && keyEvent.action == KeyEvent.ACTION_DOWN) {
         when (keyEvent.keyCode) {
           KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            Log.i("SpoPlayerMedia", "onMediaButtonEvent: NEXT")
             service.nextTrack()
             return true
           }
           KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+            Log.i("SpoPlayerMedia", "onMediaButtonEvent: PREVIOUS")
             service.previousTrack()
             return true
           }
           KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
           KeyEvent.KEYCODE_HEADSETHOOK -> {
+            Log.i("SpoPlayerMedia", "onMediaButtonEvent: PLAY_PAUSE")
             service.togglePlayFromExternal()
             return true
           }
           KeyEvent.KEYCODE_MEDIA_PLAY -> {
+            Log.i("SpoPlayerMedia", "onMediaButtonEvent: PLAY")
             service.playFromExternal()
             return true
           }
           KeyEvent.KEYCODE_MEDIA_PAUSE,
           KeyEvent.KEYCODE_MEDIA_STOP -> {
+            Log.i("SpoPlayerMedia", "onMediaButtonEvent: PAUSE/STOP")
             service.pauseFromExternal()
             return true
           }
@@ -139,6 +146,68 @@ function patchServiceFile(filePath) {
   if (!fs.existsSync(filePath)) return false;
   let content = fs.readFileSync(filePath, "utf8");
   if (content.includes(MARKER)) return true;
+
+  // Upgrade cleanly if an earlier V1 marker was applied locally
+  if (content.includes(PREV_MARKER)) {
+    content = content.replace(PREV_MARKER, MARKER);
+    if (!content.includes("override fun isCommandAvailable(command: Int): Boolean")) {
+      content = content.replace(
+        "override fun hasNextMediaItem(): Boolean = true",
+        `override fun isCommandAvailable(command: Int): Boolean {
+        return when (command) {
+          Player.COMMAND_PLAY_PAUSE,
+          Player.COMMAND_SEEK_TO_NEXT,
+          Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+          Player.COMMAND_SEEK_TO_PREVIOUS,
+          Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+          Player.COMMAND_SEEK_TO_DEFAULT_POSITION -> true
+          else -> super.isCommandAvailable(command)
+        }
+      }
+      override fun getMaxSeekToPreviousPosition(): Long = 0L
+      override fun hasNextMediaItem(): Boolean = true`,
+      );
+    }
+    if (!content.includes('android.util.Log.i("SpoPlayerMedia"')) {
+      content = content.replace(
+        `  private fun emitToSpoPlayer(action: String): Boolean {
+    return try {
+      val cls = Class.forName("com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule")
+      val companionField = cls.getDeclaredField("Companion")
+      val companion = companionField.get(null)
+      val method = companion.javaClass.getMethod("emitAction", String::class.java)
+      (method.invoke(companion, action) as? Boolean) == true
+    } catch (_: Throwable) {
+      false
+    }
+  }`,
+        `  private fun emitToSpoPlayer(action: String): Boolean {
+    return try {
+      val cls = Class.forName("com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule")
+      val staticMethod = try {
+        cls.getMethod("emitAction", String::class.java)
+      } catch (_: NoSuchMethodException) {
+        null
+      }
+      val ok = if (staticMethod != null) {
+        (staticMethod.invoke(null, action) as? Boolean) == true
+      } else {
+        val companion = cls.getDeclaredField("Companion").get(null)
+        val method = companion.javaClass.getMethod("emitAction", String::class.java)
+        (method.invoke(companion, action) as? Boolean) == true
+      }
+      android.util.Log.i("SpoPlayerMedia", "emitToSpoPlayer($action) -> $ok")
+      ok
+    } catch (t: Throwable) {
+      android.util.Log.w("SpoPlayerMedia", "emitToSpoPlayer($action) failed: \${t.javaClass.simpleName}: \${t.message}")
+      false
+    }
+  }`,
+      );
+    }
+    fs.writeFileSync(filePath, content, "utf8");
+    return true;
+  }
 
   // 1. Add BroadcastReceiver & IntentFilter imports
   content = content.replace(
@@ -201,7 +270,19 @@ function patchServiceFile(filePath) {
         }
         return commands.build()
       }`,
-    `      override fun hasNextMediaItem(): Boolean = true
+    `      override fun isCommandAvailable(command: Int): Boolean {
+        return when (command) {
+          Player.COMMAND_PLAY_PAUSE,
+          Player.COMMAND_SEEK_TO_NEXT,
+          Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+          Player.COMMAND_SEEK_TO_PREVIOUS,
+          Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+          Player.COMMAND_SEEK_TO_DEFAULT_POSITION -> true
+          else -> super.isCommandAvailable(command)
+        }
+      }
+      override fun getMaxSeekToPreviousPosition(): Long = 0L
+      override fun hasNextMediaItem(): Boolean = true
       override fun hasPreviousMediaItem(): Boolean = true
       override fun seekToNext() { nextTrack() }
       override fun seekToNextMediaItem() { nextTrack() }
@@ -216,6 +297,7 @@ function patchServiceFile(filePath) {
           .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
           .add(Player.COMMAND_SEEK_TO_PREVIOUS)
           .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+          .add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
         if (isLive) {
           commands.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
         }
@@ -269,11 +351,22 @@ function patchServiceFile(filePath) {
     `  private fun emitToSpoPlayer(action: String): Boolean {
     return try {
       val cls = Class.forName("com.spoplayer.mobile.widgets.SpoPlayerWidgetsModule")
-      val companionField = cls.getDeclaredField("Companion")
-      val companion = companionField.get(null)
-      val method = companion.javaClass.getMethod("emitAction", String::class.java)
-      (method.invoke(companion, action) as? Boolean) == true
-    } catch (_: Throwable) {
+      val staticMethod = try {
+        cls.getMethod("emitAction", String::class.java)
+      } catch (_: NoSuchMethodException) {
+        null
+      }
+      val ok = if (staticMethod != null) {
+        (staticMethod.invoke(null, action) as? Boolean) == true
+      } else {
+        val companion = cls.getDeclaredField("Companion").get(null)
+        val method = companion.javaClass.getMethod("emitAction", String::class.java)
+        (method.invoke(companion, action) as? Boolean) == true
+      }
+      android.util.Log.i("SpoPlayerMedia", "emitToSpoPlayer($action) -> $ok")
+      ok
+    } catch (t: Throwable) {
+      android.util.Log.w("SpoPlayerMedia", "emitToSpoPlayer($action) failed: \${t.javaClass.simpleName}: \${t.message}")
       false
     }
   }

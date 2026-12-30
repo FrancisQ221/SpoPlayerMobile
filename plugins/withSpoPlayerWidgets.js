@@ -1618,13 +1618,22 @@ class SpoPlayerWidgetsModule(reactContext: ReactApplicationContext) :
   companion object {
     private var activeContextRef: WeakReference<ReactApplicationContext>? = null
 
+    @JvmStatic
     fun emitAction(action: String): Boolean {
-      val ctx = activeContextRef?.get() ?: return false
-      if (!ctx.hasActiveReactInstance() && !ctx.isBridgeless()) return false
+      val ctx = activeContextRef?.get()
+      if (ctx == null) {
+        android.util.Log.w("SpoPlayerMedia", "emitAction($action): activeContextRef is null")
+        return false
+      }
+      if (!ctx.hasActiveReactInstance() && !ctx.isBridgeless()) {
+        android.util.Log.w("SpoPlayerMedia", "emitAction($action): no active RN instance")
+        return false
+      }
       return try {
         ctx.emitDeviceEvent("spoplayer_widget_action", action)
         true
-      } catch (_: Exception) {
+      } catch (t: Throwable) {
+        android.util.Log.w("SpoPlayerMedia", "emitAction($action) threw: \${t.message}")
         false
       }
     }

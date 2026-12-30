@@ -44,9 +44,12 @@ function TrackRowComponent({
         {
           minHeight: compact ? 52 : 62,
           paddingVertical: compact ? 6 : 8,
+          borderLeftWidth: isActive ? 3 : 0,
+          borderLeftColor: isActive ? c.accentPrimary : "transparent",
+          paddingLeft: isActive ? spacing.lg - 3 : spacing.lg,
         },
         isActive && { backgroundColor: c.bgToolboxActive },
-        pressed && { backgroundColor: c.bgToolbox },
+        pressed && { backgroundColor: c.bgToolbox, opacity: 0.92 },
       ]}
       accessibilityRole="button"
       accessibilityLabel={`${track.title}, ${formatArtists(track.artists)}`}
